@@ -1,0 +1,295 @@
+import type {
+  AssetSummary,
+  DeletePreview,
+  DocumentPayload,
+  NavigationDiagnostic,
+  NavigationDocument,
+  Page,
+  ProjectRecord,
+} from "../types";
+
+interface ApiErrorPayload {
+  error?: {
+    code?: string;
+    message?: string;
+    requestId?: string;
+    details?: Record<string, unknown>;
+  };
+}
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details: Record<string, unknown> | undefined;
+
+  constructor(
+    status: number,
+    message: string,
+    code = "REQUEST_FAILED",
+    details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  const hasBody = init?.body !== undefined && init.body !== null;
+  if (hasBody && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+  });
+
+  if (!response.ok) {
+    const payload = (await response
+      .json()
+      .catch(() => ({}))) as ApiErrorPayload;
+    throw new ApiError(
+      response.status,
+      payload.error?.message ?? "Request failed",
+      payload.error?.code,
+      payload.error?.details,
+    );
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export async function listProjects(): Promise<ProjectRecord[]> {
+  const response = await requestJson<{ items: ProjectRecord[] }>(
+    "/api/v1/projects",
+  );
+  return response.items;
+}
+
+export function createProject(input: {
+  title: string;
+  slug: string;
+}): Promise<ProjectRecord> {
+  return requestJson("/api/v1/projects", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function patchProject(
+  projectSlug: string,
+  input: { title: string; slug?: string },
+): Promise<ProjectRecord> {
+  return requestJson(`/api/v1/projects/${projectSlug}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteProject(projectSlug: string): Promise<void> {
+  return requestJson(`/api/v1/projects/${projectSlug}`, {
+    method: "DELETE",
+  });
+}
+
+export function getNavigation(projectSlug: string): Promise<{
+  project: ProjectRecord;
+  navigation: NavigationDocument;
+  diagnostics?: NavigationDiagnostic[];
+}> {
+  return requestJson(`/api/v1/projects/${projectSlug}/navigation`);
+}
+
+export function renameNode(
+  projectId: string,
+  nodeId: string,
+  title: string,
+): Promise<Page> {
+  return requestJson(
+    `/api/v1/projects/${projectId}/navigation/nodes/${nodeId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: "rename",
+        title,
+      }),
+    },
+  );
+}
+
+export function moveNode(
+  projectId: string,
+  nodeId: string,
+  input: {
+    parentId: string | null;
+    index: number;
+  },
+): Promise<{ navigation: NavigationDocument; items: Page[] }> {
+  return requestJson(
+    `/api/v1/projects/${projectId}/navigation/nodes/${nodeId}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        action: "move",
+        ...input,
+      }),
+    },
+  );
+}
+
+export function createDocument(
+  projectId: string,
+  input: {
+    title: string;
+    parentId: string | null;
+    index?: number;
+  },
+): Promise<DocumentPayload> {
+  return requestJson(`/api/v1/projects/${projectId}/documents`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getDocument(
+  projectId: string,
+  documentId: string,
+): Promise<DocumentPayload> {
+  return requestJson(`/api/v1/projects/${projectId}/documents/${documentId}`);
+}
+
+export function saveDocument(
+  projectId: string,
+  documentId: string,
+  content: string,
+  baseRevision: string,
+): Promise<DocumentPayload> {
+  return requestJson(`/api/v1/projects/${projectId}/documents/${documentId}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      content,
+      baseRevision,
+    }),
+  });
+}
+
+export function patchDocument(
+  projectId: string,
+  documentId: string,
+  input: {
+    title?: string;
+    slug?: string;
+  },
+): Promise<Page> {
+  return requestJson(`/api/v1/projects/${projectId}/documents/${documentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function duplicateDocument(
+  projectId: string,
+  documentId: string,
+  input: {
+    includeChildren?: boolean;
+    parentId?: string | null;
+    index?: number;
+  } = {},
+): Promise<DocumentPayload> {
+  return requestJson(
+    `/api/v1/projects/${projectId}/documents/${documentId}/duplicate`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteDocument(
+  projectId: string,
+  documentId: string,
+): Promise<{
+  deletedIds: string[];
+  referencedBy: Array<{ id: string; title: string }>;
+}> {
+  return requestJson(`/api/v1/projects/${projectId}/documents/${documentId}`, {
+    method: "DELETE",
+  });
+}
+
+export function previewDelete(
+  projectId: string,
+  documentId: string,
+): Promise<DeletePreview> {
+  return requestJson(
+    `/api/v1/projects/${projectId}/documents/${documentId}/delete-preview`,
+  );
+}
+
+export async function listAssets(projectId: string): Promise<AssetSummary[]> {
+  const response = await requestJson<{ items: AssetSummary[] }>(
+    `/api/v1/projects/${projectId}/assets`,
+  );
+  return response.items;
+}
+
+export async function uploadAsset(
+  projectId: string,
+  file: File,
+  documentId?: string,
+): Promise<{
+  asset: AssetSummary;
+  markdown?: string;
+}> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (documentId !== undefined) {
+    formData.append("documentId", documentId);
+  }
+
+  const response = await fetch(`/api/v1/projects/${projectId}/assets`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const payload = (await response
+      .json()
+      .catch(() => ({}))) as ApiErrorPayload;
+    throw new ApiError(
+      response.status,
+      payload.error?.message ?? "Upload failed",
+      payload.error?.code,
+      payload.error?.details,
+    );
+  }
+
+  return (await response.json()) as {
+    asset: AssetSummary;
+    markdown?: string;
+  };
+}
+
+export function deleteAsset(
+  projectId: string,
+  assetId: string,
+  force = false,
+): Promise<{ usedBy: Array<{ id: string; title: string }> }> {
+  return requestJson(
+    `/api/v1/projects/${projectId}/assets/${encodeURIComponent(assetId)}?force=${String(force)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export function assetFileUrl(projectId: string, assetId: string): string {
+  return `/api/v1/projects/${projectId}/assets/${encodeURIComponent(assetId)}/file`;
+}

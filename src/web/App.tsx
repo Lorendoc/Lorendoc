@@ -1,0 +1,2411 @@
+/* eslint-disable @typescript-eslint/no-confusing-void-expression */
+/* eslint-disable @typescript-eslint/unbound-method */
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+
+import {
+  ApiError,
+  assetFileUrl,
+  createDocument,
+  createProject,
+  deleteAsset,
+  deleteDocument,
+  deleteProject,
+  duplicateDocument,
+  getDocument,
+  getNavigation,
+  listAssets,
+  listProjects,
+  moveNode,
+  patchDocument,
+  patchProject,
+  previewDelete,
+  saveDocument,
+  uploadAsset,
+} from "./client/api";
+import { CreateProjectDialog } from "./components/CreateProjectDialog";
+import { ProjectSettingsPanel } from "./components/ProjectSettingsPanel";
+import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import {
+  MarkdownEditor,
+  type MarkdownEditorHandle,
+} from "./editor/MarkdownEditor";
+import { MarkdownPreview } from "./editor/MarkdownPreview";
+import type {
+  AssetSummary,
+  DocumentPayload,
+  Page,
+  ProjectRecord,
+} from "./types";
+import { buildEditorPath, parseEditorRoute } from "./workspace/routes";
+import { sortProjects } from "./workspace/sortProjects";
+import {
+  getProjectUiState,
+  loadWorkspaceUiState,
+  rememberActivePage,
+  rememberActiveProject,
+  rememberExpandedPages,
+  removeProjectUiState,
+  renameProjectUiState,
+  resolveStartupProjectSlug,
+  saveWorkspaceUiState,
+  type WorkspaceUiState,
+} from "./workspace/uiState";
+
+type WorkspaceMode = "edit" | "split" | "preview";
+type SaveState =
+  "loading" | "saved" | "unsaved" | "saving" | "failed" | "conflict";
+type MainPanel = "editor" | "settings";
+
+type DraftCreateMode = "root" | "child" | "sibling";
+
+interface DraftCreate {
+  mode: DraftCreateMode;
+  parentId: string | null;
+  afterId?: string;
+  title: string;
+}
+
+type PendingGuardedAction =
+  | { kind: "open"; documentId: string }
+  | { kind: "move"; nodeId: string; parentId: string | null; index: number }
+  | {
+      kind: "reorder";
+      nodeId: string;
+      parentId: string | null;
+      index: number;
+    }
+  | {
+      kind: "switch-project";
+      projectSlug: string;
+      pageId?: string | null;
+      historyMode?: "push" | "replace" | "none";
+    }
+  | { kind: "create-project"; title: string; slug: string }
+  | { kind: "delete-project"; projectSlug: string };
+
+const MODE_STORAGE_KEY = "lorendoc.editor.mode";
+const SIDEBAR_STORAGE_KEY = "lorendoc.sidebar.width";
+const SPLIT_STORAGE_KEY = "lorendoc.split.ratio";
+const MAX_PAGE_DEPTH = 16;
+
+export function App() {
+  const editorRef = useRef<MarkdownEditorHandle | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
+  const projectLoadTokenRef = useRef(0);
+  const documentLoadTokenRef = useRef(0);
+  const workspaceStateRef = useRef<WorkspaceUiState>(loadWorkspaceUiState());
+  const projectIdRef = useRef<string | null>(null);
+  const selectedDocumentIdRef = useRef<string | null>(null);
+  const hasUnsavedChangesRef = useRef(false);
+
+  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [project, setProject] = useState<ProjectRecord | null>(null);
+  const [navigation, setNavigation] = useState<Page[]>([]);
+  const [assets, setAssets] = useState<AssetSummary[]>([]);
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(
+    null,
+  );
+  const [selectedDocument, setSelectedDocument] =
+    useState<DocumentPayload | null>(null);
+  const [draftContent, setDraftContent] = useState("");
+  const [saveState, setSaveState] = useState<SaveState>("loading");
+  const [statusMessage, setStatusMessage] = useState("Loading workspace...");
+  const [mode, setMode] = useState<WorkspaceMode>(() => {
+    const stored = window.localStorage.getItem(MODE_STORAGE_KEY);
+    return stored === "edit" || stored === "split" || stored === "preview"
+      ? stored
+      : "split";
+  });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const stored = Number(
+      window.localStorage.getItem(SIDEBAR_STORAGE_KEY) ?? "288",
+    );
+    return Number.isNaN(stored) ? 288 : stored;
+  });
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    const stored = Number(
+      window.localStorage.getItem(SPLIT_STORAGE_KEY) ?? "0.5",
+    );
+    return Number.isNaN(stored) ? 0.5 : stored;
+  });
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [expandStorageMissing, setExpandStorageMissing] = useState(true);
+  const [showAssets, setShowAssets] = useState(false);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const [projectLoading, setProjectLoading] = useState(false);
+  const [pendingAction, setPendingAction] =
+    useState<PendingGuardedAction | null>(null);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [createProjectError, setCreateProjectError] = useState<string | null>(
+    null,
+  );
+  const [draftCreate, setDraftCreate] = useState<DraftCreate | null>(null);
+  const [creatingPage, setCreatingPage] = useState(false);
+  const [mainPanel, setMainPanel] = useState<MainPanel>("editor");
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsDeleting, setSettingsDeleting] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [routeMissing, setRouteMissing] = useState<{
+    projectSlug: string;
+    pageId?: string;
+  } | null>(null);
+
+  const hasUnsavedChanges =
+    selectedDocument !== null && draftContent !== selectedDocument.content;
+
+  projectIdRef.current = projectId;
+  selectedDocumentIdRef.current = selectedDocumentId;
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
+
+  function persistWorkspaceState(next: WorkspaceUiState): void {
+    workspaceStateRef.current = next;
+    saveWorkspaceUiState(next);
+  }
+
+  function loadExpandedForProject(nextProjectId: string | null): void {
+    if (nextProjectId === null) {
+      setExpandedIds(new Set());
+      setExpandStorageMissing(true);
+      return;
+    }
+
+    const projectState = getProjectUiState(
+      workspaceStateRef.current,
+      nextProjectId,
+    );
+    const hasStoredEntry =
+      workspaceStateRef.current.projects[nextProjectId] !== undefined ||
+      window.localStorage.getItem(`lorendoc.nav.expanded.${nextProjectId}`) !==
+        null;
+    setExpandedIds(new Set(projectState.expandedPages));
+    setExpandStorageMissing(!hasStoredEntry);
+  }
+
+  function syncBrowserPath(
+    nextProjectId: string | null,
+    nextPageId: string | null,
+    historyMode: "push" | "replace" | "none" = "push",
+  ): void {
+    if (historyMode === "none") {
+      return;
+    }
+
+    const nextPath = buildEditorPath(nextProjectId, nextPageId);
+    if (window.location.pathname === nextPath) {
+      return;
+    }
+
+    if (historyMode === "replace") {
+      window.history.replaceState(null, "", nextPath);
+      return;
+    }
+
+    window.history.pushState(null, "", nextPath);
+  }
+
+  const lineCount = useMemo(
+    () => (draftContent.length === 0 ? 1 : draftContent.split("\n").length),
+    [draftContent],
+  );
+
+  const isExpanded = useCallback(
+    (pageId: string): boolean => {
+      if (expandStorageMissing) {
+        return true;
+      }
+      return expandedIds.has(pageId);
+    },
+    [expandStorageMissing, expandedIds],
+  );
+
+  const persistExpanded = useCallback(
+    (next: Set<string>) => {
+      if (projectId === null) {
+        return;
+      }
+      persistWorkspaceState(
+        rememberExpandedPages(workspaceStateRef.current, projectId, [...next]),
+      );
+      setExpandStorageMissing(false);
+    },
+    [projectId],
+  );
+
+  const setPageExpanded = useCallback(
+    (pageId: string, expanded: boolean) => {
+      setExpandedIds((current) => {
+        const next = new Set(current);
+        if (expanded) {
+          next.add(pageId);
+        } else {
+          next.delete(pageId);
+        }
+        persistExpanded(next);
+        return next;
+      });
+    },
+    [persistExpanded],
+  );
+
+  const expandAncestors = useCallback(
+    (pageId: string, items: Page[]) => {
+      const ancestors = collectAncestorIds(items, pageId);
+      if (ancestors.length === 0) {
+        return;
+      }
+      setExpandedIds((current) => {
+        const next = new Set(current);
+        for (const id of ancestors) {
+          next.add(id);
+        }
+        persistExpanded(next);
+        return next;
+      });
+    },
+    [persistExpanded],
+  );
+
+  useEffect(() => {
+    window.localStorage.setItem(MODE_STORAGE_KEY, mode);
+  }, [mode]);
+
+  useEffect(() => {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    window.localStorage.setItem(SPLIT_STORAGE_KEY, String(splitRatio));
+  }, [splitRatio]);
+
+  const draftCreateSessionKey =
+    draftCreate === null
+      ? null
+      : `${draftCreate.mode}:${draftCreate.parentId ?? ""}:${draftCreate.afterId ?? ""}`;
+
+  useEffect(() => {
+    if (draftCreateSessionKey === null) {
+      return;
+    }
+    inlineCreateInputRef.current?.focus();
+    inlineCreateInputRef.current?.select();
+  }, [draftCreateSessionKey]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedChanges) {
+        return;
+      }
+
+      event.preventDefault();
+    };
+
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    void bootstrap();
+    // The workspace bootstrap intentionally runs once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    function onPopState(): void {
+      void handleRouteChange("none");
+    }
+
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function bootstrap(): Promise<void> {
+    setBootstrapping(true);
+
+    try {
+      const projectList = sortProjects(await listProjects());
+      setProjects(projectList);
+      await resolveInitialRoute(projectList);
+    } catch (error) {
+      setStatusMessage(getErrorMessage(error));
+      setSaveState("failed");
+    } finally {
+      setBootstrapping(false);
+    }
+  }
+
+  async function resolveInitialRoute(
+    projectList: ProjectRecord[],
+  ): Promise<void> {
+    const route = parseEditorRoute(window.location.pathname);
+
+    if (route.kind === "project" || route.kind === "page") {
+      const matched = projectList.find(
+        (item) => item.slug === route.projectSlug,
+      );
+      if (matched === undefined) {
+        setRouteMissing({
+          projectSlug: route.projectSlug,
+          ...(route.kind === "page" ? { pageId: route.pageId } : {}),
+        });
+        setProjectId(null);
+        setProject(null);
+        setNavigation([]);
+        setAssets([]);
+        setSelectedDocumentId(null);
+        setSelectedDocument(null);
+        setDraftContent("");
+        setSaveState("saved");
+        setStatusMessage("Project not found.");
+        return;
+      }
+
+      setRouteMissing(null);
+      await selectProject(
+        matched.slug,
+        route.kind === "page" ? route.pageId : undefined,
+        "replace",
+      );
+      return;
+    }
+
+    if (projectList.length === 0) {
+      setRouteMissing(null);
+      setProjectId(null);
+      setProject(null);
+      setNavigation([]);
+      setAssets([]);
+      setSelectedDocumentId(null);
+      setSelectedDocument(null);
+      setDraftContent("");
+      setSaveState("saved");
+      setStatusMessage("Create your first documentation project to begin.");
+      syncBrowserPath(null, null, "replace");
+      return;
+    }
+
+    const startupSlug = resolveStartupProjectSlug(
+      projectList.map((item) => item.slug),
+      workspaceStateRef.current.lastProject,
+    );
+
+    if (startupSlug === null) {
+      return;
+    }
+
+    setRouteMissing(null);
+    await selectProject(startupSlug, undefined, "replace");
+  }
+
+  async function handleRouteChange(
+    historyMode: "push" | "replace" | "none",
+  ): Promise<void> {
+    const route = parseEditorRoute(window.location.pathname);
+
+    if (route.kind === "root") {
+      if (projects.length === 0) {
+        return;
+      }
+      const startupSlug = resolveStartupProjectSlug(
+        sortProjects(projects).map((item) => item.slug),
+        workspaceStateRef.current.lastProject,
+      );
+      if (startupSlug !== null) {
+        requestProjectSwitch(startupSlug, undefined, "replace");
+      }
+      return;
+    }
+
+    if (route.kind !== "project" && route.kind !== "page") {
+      setStatusMessage("Unknown editor route.");
+      return;
+    }
+
+    const matched = projects.find((item) => item.slug === route.projectSlug);
+    if (matched === undefined) {
+      if (hasUnsavedChangesRef.current && historyMode === "none") {
+        syncBrowserPath(
+          projectIdRef.current,
+          selectedDocumentIdRef.current,
+          "replace",
+        );
+        queueGuardedAction({
+          kind: "switch-project",
+          projectSlug: route.projectSlug,
+          pageId: route.kind === "page" ? route.pageId : null,
+          historyMode: "replace",
+        });
+        return;
+      }
+
+      setRouteMissing({
+        projectSlug: route.projectSlug,
+        ...(route.kind === "page" ? { pageId: route.pageId } : {}),
+      });
+      setProjectId(null);
+      setProject(null);
+      setNavigation([]);
+      setAssets([]);
+      setSelectedDocumentId(null);
+      setSelectedDocument(null);
+      setDraftContent("");
+      setMainPanel("editor");
+      setSaveState("saved");
+      setStatusMessage("Project not found.");
+      return;
+    }
+
+    const targetPageId = route.kind === "page" ? route.pageId : null;
+    if (
+      projectIdRef.current === matched.slug &&
+      (targetPageId === null || targetPageId === selectedDocumentIdRef.current)
+    ) {
+      if (targetPageId === null && selectedDocumentIdRef.current !== null) {
+        syncBrowserPath(matched.slug, selectedDocumentIdRef.current, "replace");
+      }
+      return;
+    }
+
+    if (projectIdRef.current === matched.slug && targetPageId !== null) {
+      if (hasUnsavedChangesRef.current) {
+        if (historyMode === "none") {
+          syncBrowserPath(
+            projectIdRef.current,
+            selectedDocumentIdRef.current,
+            "replace",
+          );
+        }
+        queueGuardedAction({
+          kind: "open",
+          documentId: targetPageId,
+        });
+        return;
+      }
+      await openDocument(matched.slug, targetPageId);
+      syncBrowserPath(matched.slug, targetPageId, historyMode);
+      return;
+    }
+
+    requestProjectSwitch(
+      matched.slug,
+      targetPageId,
+      historyMode === "none" ? "none" : historyMode,
+    );
+  }
+
+  function requestProjectSwitch(
+    nextProjectId: string,
+    pageId?: string | null,
+    historyMode: "push" | "replace" | "none" = "push",
+  ): void {
+    if (nextProjectId === projectIdRef.current && pageId === undefined) {
+      return;
+    }
+
+    if (hasUnsavedChangesRef.current) {
+      if (historyMode === "none") {
+        syncBrowserPath(
+          projectIdRef.current,
+          selectedDocumentIdRef.current,
+          "replace",
+        );
+      }
+      queueGuardedAction({
+        kind: "switch-project",
+        projectSlug: nextProjectId,
+        ...(pageId === undefined ? {} : { pageId }),
+        historyMode,
+      });
+      return;
+    }
+
+    void selectProject(nextProjectId, pageId, historyMode);
+  }
+
+  async function selectProject(
+    nextProjectId: string,
+    preferredPageId?: string | null,
+    historyMode: "push" | "replace" | "none" = "push",
+  ): Promise<void> {
+    const loadToken = projectLoadTokenRef.current + 1;
+    projectLoadTokenRef.current = loadToken;
+    setProjectLoading(true);
+    setDraftCreate(null);
+    setMenuOpenId(null);
+    setShowAssets(false);
+    setMainPanel("editor");
+    setSettingsError(null);
+    setRouteMissing(null);
+
+    try {
+      const [navigationResponse, assetItems] = await Promise.all([
+        getNavigation(nextProjectId),
+        listAssets(nextProjectId),
+      ]);
+
+      if (loadToken !== projectLoadTokenRef.current) {
+        return;
+      }
+
+      loadExpandedForProject(nextProjectId);
+      projectIdRef.current = nextProjectId;
+      setProjectId(nextProjectId);
+      setProject(navigationResponse.project);
+      setNavigation(navigationResponse.navigation.items);
+      setAssets(assetItems);
+      persistWorkspaceState(
+        rememberActiveProject(workspaceStateRef.current, nextProjectId),
+      );
+
+      const items = navigationResponse.navigation.items;
+      const storedPage = getProjectUiState(
+        workspaceStateRef.current,
+        nextProjectId,
+      ).lastPage;
+      const requestedPageId =
+        preferredPageId === undefined ? storedPage : preferredPageId;
+      const pageExists =
+        requestedPageId !== null &&
+        findPage(items, requestedPageId) !== undefined;
+      const pageToOpen = pageExists
+        ? requestedPageId
+        : findFirstPage(items)?.id;
+
+      if (pageToOpen !== undefined) {
+        await openDocument(nextProjectId, pageToOpen, items, historyMode);
+      } else {
+        setSelectedDocumentId(null);
+        setSelectedDocument(null);
+        setDraftContent("");
+        setSaveState("saved");
+        setStatusMessage("Create a page to start writing.");
+        persistWorkspaceState(
+          rememberActivePage(workspaceStateRef.current, nextProjectId, null),
+        );
+        syncBrowserPath(nextProjectId, null, historyMode);
+      }
+    } catch (error) {
+      if (loadToken !== projectLoadTokenRef.current) {
+        return;
+      }
+      setStatusMessage(getErrorMessage(error));
+      setSaveState("failed");
+    } finally {
+      if (loadToken === projectLoadTokenRef.current) {
+        setProjectLoading(false);
+      }
+    }
+  }
+
+  async function refreshProjectData(currentProjectId: string): Promise<Page[]> {
+    const [navigationResponse, assetItems] = await Promise.all([
+      getNavigation(currentProjectId),
+      listAssets(currentProjectId),
+    ]);
+
+    setProject(navigationResponse.project);
+    setNavigation(navigationResponse.navigation.items);
+    setAssets(assetItems);
+    return navigationResponse.navigation.items;
+  }
+
+  async function openDocument(
+    currentProjectId: string,
+    documentId: string,
+    navItems?: Page[],
+    historyMode: "push" | "replace" | "none" = "push",
+  ): Promise<void> {
+    const loadToken = documentLoadTokenRef.current + 1;
+    documentLoadTokenRef.current = loadToken;
+    setSaveState("loading");
+    setMainPanel("editor");
+    const items = navItems ?? navigation;
+    expandAncestors(documentId, items);
+
+    try {
+      const document = await getDocument(currentProjectId, documentId);
+      if (loadToken !== documentLoadTokenRef.current) {
+        return;
+      }
+      if (projectIdRef.current !== currentProjectId) {
+        return;
+      }
+
+      selectedDocumentIdRef.current = documentId;
+      setSelectedDocumentId(documentId);
+      setSelectedDocument(document);
+      setDraftContent(document.content);
+      setStatusMessage("Document loaded.");
+      setSaveState("saved");
+      persistWorkspaceState(
+        rememberActivePage(
+          workspaceStateRef.current,
+          currentProjectId,
+          documentId,
+        ),
+      );
+      syncBrowserPath(currentProjectId, documentId, historyMode);
+    } catch (error) {
+      if (loadToken !== documentLoadTokenRef.current) {
+        return;
+      }
+      setStatusMessage(getErrorMessage(error));
+      setSaveState("failed");
+    }
+  }
+
+  function queueGuardedAction(action: PendingGuardedAction): void {
+    if (hasUnsavedChangesRef.current) {
+      setPendingAction(action);
+      return;
+    }
+
+    void executeGuardedAction(action);
+  }
+
+  async function executeGuardedAction(
+    action: PendingGuardedAction,
+  ): Promise<void> {
+    if (action.kind === "switch-project") {
+      await selectProject(
+        action.projectSlug,
+        action.pageId,
+        action.historyMode ?? "push",
+      );
+      return;
+    }
+
+    if (action.kind === "create-project") {
+      await performCreateProject({
+        title: action.title,
+        slug: action.slug,
+      });
+      return;
+    }
+
+    if (action.kind === "delete-project") {
+      await performDeleteProject(action.projectSlug);
+      return;
+    }
+
+    if (projectId === null) {
+      return;
+    }
+
+    if (action.kind === "open") {
+      await openDocument(projectId, action.documentId);
+      return;
+    }
+
+    await moveNode(projectId, action.nodeId, {
+      parentId: action.parentId,
+      index: action.index,
+    });
+    const items = await refreshProjectData(projectId);
+    if (selectedDocumentId !== null) {
+      await openDocument(projectId, selectedDocumentId, items);
+    }
+  }
+
+  async function handleDocumentSelection(documentId: string): Promise<void> {
+    if (projectId === null || documentId === selectedDocumentId) {
+      return;
+    }
+
+    if (hasUnsavedChanges) {
+      queueGuardedAction({ kind: "open", documentId });
+      return;
+    }
+
+    await openDocument(projectId, documentId);
+  }
+
+  async function confirmPendingAction(
+    decision: "save" | "discard" | "cancel",
+  ): Promise<void> {
+    if (pendingAction === null || projectId === null) {
+      return;
+    }
+
+    if (decision === "cancel") {
+      setPendingAction(null);
+      return;
+    }
+
+    const action = pendingAction;
+
+    if (decision === "save") {
+      const saved = await handleSave();
+      if (!saved) {
+        return;
+      }
+    }
+
+    setPendingAction(null);
+    await executeGuardedAction(action);
+  }
+
+  async function handleSave(): Promise<boolean> {
+    if (projectId === null || selectedDocument === null || !hasUnsavedChanges) {
+      return false;
+    }
+
+    setSaveState("saving");
+    setStatusMessage("Saving document...");
+
+    try {
+      const saved = await saveDocument(
+        projectId,
+        selectedDocument.id,
+        draftContent,
+        selectedDocument.revision,
+      );
+      setSelectedDocument(saved);
+      setDraftContent(saved.content);
+      setSaveState("saved");
+      setStatusMessage("All changes saved.");
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setSaveState("conflict");
+        setStatusMessage(
+          "Conflict detected. Reload or copy your unsaved text.",
+        );
+      } else {
+        setSaveState("failed");
+        setStatusMessage(getErrorMessage(error));
+      }
+
+      return false;
+    }
+  }
+
+  function handleCreateProject(input: { title: string; slug: string }): void {
+    if (creatingProject) {
+      return;
+    }
+
+    if (hasUnsavedChangesRef.current) {
+      queueGuardedAction({ kind: "create-project", ...input });
+      return;
+    }
+
+    void performCreateProject(input);
+  }
+
+  async function performCreateProject(input: {
+    title: string;
+    slug: string;
+  }): Promise<void> {
+    if (creatingProject) {
+      return;
+    }
+
+    setCreatingProject(true);
+    setCreateProjectError(null);
+
+    try {
+      const created = await createProject(input);
+      setProjects((current) => sortProjects([...current, created]));
+      setCreateDialogOpen(false);
+      await selectProject(created.slug, null, "push");
+      setStatusMessage("Project created.");
+    } catch (error) {
+      setCreateProjectError(getErrorMessage(error));
+      setCreateDialogOpen(true);
+    } finally {
+      setCreatingProject(false);
+    }
+  }
+
+  async function handleSaveProject(input: {
+    title: string;
+    slug: string;
+  }): Promise<void> {
+    if (projectId === null || project === null || settingsSaving) {
+      return;
+    }
+
+    const previousSlug = projectId;
+    setSettingsSaving(true);
+    setSettingsError(null);
+
+    try {
+      const updated = await patchProject(previousSlug, {
+        title: input.title,
+        slug: input.slug,
+      });
+
+      if (updated.slug !== previousSlug) {
+        persistWorkspaceState(
+          renameProjectUiState(
+            workspaceStateRef.current,
+            previousSlug,
+            updated.slug,
+          ),
+        );
+        projectIdRef.current = updated.slug;
+        setProjectId(updated.slug);
+        syncBrowserPath(updated.slug, selectedDocumentIdRef.current, "replace");
+      }
+
+      setProject(updated);
+      setProjects((current) =>
+        sortProjects([
+          ...current.filter(
+            (item) => item.slug !== previousSlug && item.slug !== updated.slug,
+          ),
+          updated,
+        ]),
+      );
+      setStatusMessage(
+        updated.slug !== previousSlug
+          ? "Project updated."
+          : "Project title updated.",
+      );
+    } catch (error) {
+      setSettingsError(getErrorMessage(error));
+    } finally {
+      setSettingsSaving(false);
+    }
+  }
+
+  function requestDeleteProject(projectSlug: string): void {
+    if (hasUnsavedChangesRef.current) {
+      queueGuardedAction({ kind: "delete-project", projectSlug });
+      return;
+    }
+
+    void performDeleteProject(projectSlug);
+  }
+
+  async function performDeleteProject(projectSlug: string): Promise<void> {
+    if (settingsDeleting) {
+      return;
+    }
+
+    setSettingsDeleting(true);
+    setSettingsError(null);
+
+    try {
+      await deleteProject(projectSlug);
+      persistWorkspaceState(
+        removeProjectUiState(workspaceStateRef.current, projectSlug),
+      );
+      const remaining = sortProjects(await listProjects());
+      setProjects(remaining);
+      setMainPanel("editor");
+      setStatusMessage("Project deleted.");
+
+      if (remaining.length === 0) {
+        projectIdRef.current = null;
+        selectedDocumentIdRef.current = null;
+        setProjectId(null);
+        setProject(null);
+        setNavigation([]);
+        setAssets([]);
+        setSelectedDocumentId(null);
+        setSelectedDocument(null);
+        setDraftContent("");
+        setSaveState("saved");
+        syncBrowserPath(null, null, "replace");
+        return;
+      }
+
+      const nextSlug =
+        resolveStartupProjectSlug(
+          remaining.map((item) => item.slug),
+          workspaceStateRef.current.lastProject,
+        ) ?? remaining[0]?.slug;
+
+      if (nextSlug !== undefined) {
+        await selectProject(nextSlug, undefined, "replace");
+      }
+    } catch (error) {
+      setSettingsError(getErrorMessage(error));
+      setStatusMessage(getErrorMessage(error));
+    } finally {
+      setSettingsDeleting(false);
+    }
+  }
+
+  function beginInlineCreate(input: Omit<DraftCreate, "title">): void {
+    setMenuOpenId(null);
+    setDraftCreate({ ...input, title: "New page" });
+    if (input.parentId !== null) {
+      setPageExpanded(input.parentId, true);
+    }
+  }
+
+  async function submitInlineCreate(): Promise<void> {
+    if (projectId === null || draftCreate === null || creatingPage) {
+      return;
+    }
+
+    const title = draftCreate.title.trim();
+    if (title.length === 0) {
+      return;
+    }
+
+    setCreatingPage(true);
+    try {
+      let parentId = draftCreate.parentId;
+      let index: number | undefined;
+
+      if (draftCreate.mode === "sibling" && draftCreate.afterId !== undefined) {
+        const location = findLocation(navigation, draftCreate.afterId);
+        if (location === undefined) {
+          throw new Error("Could not find sibling position.");
+        }
+        parentId = location.parentId;
+        index = location.index + 1;
+      } else if (
+        draftCreate.mode === "child" &&
+        draftCreate.parentId !== null
+      ) {
+        const parent = findPage(navigation, draftCreate.parentId);
+        index = parent?.children?.length ?? 0;
+      } else if (draftCreate.mode === "root") {
+        parentId = null;
+        index = navigation.length;
+      }
+
+      const document = await createDocument(projectId, {
+        title,
+        parentId,
+        ...(index === undefined ? {} : { index }),
+      });
+      setDraftCreate(null);
+      const items = await refreshProjectData(projectId);
+      expandAncestors(document.id, items);
+      if (draftCreate.parentId !== null) {
+        setPageExpanded(draftCreate.parentId, true);
+      }
+      await openDocument(projectId, document.id, items);
+    } catch (error) {
+      setDraftCreate((current) =>
+        current === null ? null : { ...current, title },
+      );
+      setStatusMessage(getErrorMessage(error));
+    } finally {
+      setCreatingPage(false);
+    }
+  }
+
+  async function handleRenamePage(page: Page): Promise<void> {
+    if (projectId === null) {
+      return;
+    }
+
+    const title = window.prompt("New title", page.title);
+    if (title === null || title.trim().length === 0) {
+      return;
+    }
+
+    await patchDocument(projectId, page.id, { title: title.trim() });
+    if (selectedDocument?.id === page.id) {
+      setSelectedDocument({ ...selectedDocument, title: title.trim() });
+    }
+    await refreshProjectData(projectId);
+  }
+
+  async function handleDuplicatePage(page: Page): Promise<void> {
+    if (projectId === null) {
+      return;
+    }
+
+    let includeChildren = false;
+    if (window.confirm("Duplicate page and subpages?")) {
+      includeChildren = true;
+    } else if (!window.confirm("Duplicate this page only?")) {
+      return;
+    }
+
+    const duplicate = await duplicateDocument(projectId, page.id, {
+      includeChildren,
+    });
+    const items = await refreshProjectData(projectId);
+    expandAncestors(duplicate.id, items);
+    await openDocument(projectId, duplicate.id, items);
+  }
+
+  async function handleDeletePage(page: Page): Promise<void> {
+    if (projectId === null) {
+      return;
+    }
+
+    const preview = await previewDelete(projectId, page.id);
+    const descendantNote =
+      preview.descendantCount > 0
+        ? ` This will also delete ${String(preview.descendantCount)} nested page(s).`
+        : "";
+    const referenceNote =
+      preview.referencedBy.length > 0
+        ? ` ${String(preview.referencedBy.length)} other page(s) link here: ${preview.referencedBy.map((item) => item.title).join(", ")}.`
+        : "";
+
+    const confirmed = window.confirm(
+      `Delete page "${page.title}"?${descendantNote}${referenceNote}`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    await deleteDocument(projectId, page.id);
+    const items = await refreshProjectData(projectId);
+
+    if (selectedDocumentId === page.id) {
+      setSelectedDocumentId(null);
+      setSelectedDocument(null);
+      setDraftContent("");
+    }
+
+    const firstPage = findFirstPage(items);
+    if (firstPage !== undefined) {
+      await openDocument(projectId, firstPage.id, items);
+    } else {
+      setSaveState("saved");
+      setStatusMessage("Create a page to start writing.");
+    }
+  }
+
+  function buildMoveTargetOptions(
+    node: Page,
+  ): Array<{ id: string; label: string }> {
+    const blocked = new Set(collectDescendantIds(node));
+    const options: Array<{ id: string; label: string }> = [
+      { id: "", label: "Root" },
+    ];
+
+    for (const page of flattenPages(navigation)) {
+      if (blocked.has(page.id)) {
+        continue;
+      }
+      const depth = pageDepth(navigation, page.id) ?? 1;
+      const indent = "  ".repeat(Math.max(0, depth - 1));
+      options.push({ id: page.id, label: `${indent}${page.title}` });
+    }
+
+    return options;
+  }
+
+  function handleMovePage(page: Page): void {
+    if (projectId === null) {
+      return;
+    }
+
+    const options = buildMoveTargetOptions(page);
+    const promptLines = options
+      .map(
+        (option) =>
+          `${option.id.length === 0 ? "(empty)" : option.id}: ${option.label}`,
+      )
+      .join("\n");
+    const destination = window.prompt(
+      `Move "${page.title}" to parent page id (leave empty for root):\n${promptLines}`,
+      "",
+    );
+
+    if (destination === null) {
+      return;
+    }
+
+    const parentId =
+      destination.trim().length === 0 ? null : destination.trim();
+    if (parentId !== null && !findPage(navigation, parentId)) {
+      setStatusMessage("Invalid parent page id.");
+      return;
+    }
+
+    const blocked = new Set(collectDescendantIds(page));
+    if (parentId !== null && blocked.has(parentId)) {
+      setStatusMessage("Cannot move a page under itself or its descendants.");
+      return;
+    }
+
+    const parentChildren =
+      parentId === null
+        ? navigation
+        : (findPage(navigation, parentId)?.children ?? []);
+    const index = parentChildren.length;
+
+    queueGuardedAction({
+      kind: "move",
+      nodeId: page.id,
+      parentId,
+      index,
+    });
+  }
+
+  function handleReorderPage(page: Page, direction: -1 | 1): void {
+    if (projectId === null) {
+      return;
+    }
+
+    const location = findLocation(navigation, page.id);
+    if (location === undefined) {
+      return;
+    }
+
+    const siblings =
+      location.parentId === null
+        ? navigation
+        : (findPage(navigation, location.parentId)?.children ?? []);
+    const targetIndex = location.index + direction;
+    if (targetIndex < 0 || targetIndex >= siblings.length) {
+      return;
+    }
+
+    queueGuardedAction({
+      kind: "reorder",
+      nodeId: page.id,
+      parentId: location.parentId,
+      index: targetIndex,
+    });
+  }
+
+  async function handleAssetUpload(file: File): Promise<void> {
+    if (projectId === null) {
+      return;
+    }
+
+    const result = await uploadAsset(projectId, file, selectedDocument?.id);
+    await refreshProjectData(projectId);
+
+    if (result.markdown !== undefined) {
+      editorRef.current?.insertImage(`${result.markdown}\n`);
+    }
+  }
+
+  function handleInsertAsset(asset: AssetSummary): void {
+    if (selectedDocument === null) {
+      return;
+    }
+
+    editorRef.current?.insertImage(`![](../assets/images/${asset.name})`);
+  }
+
+  async function handleCopyAsset(asset: AssetSummary): Promise<void> {
+    if (selectedDocument === null) {
+      return;
+    }
+
+    await navigator.clipboard.writeText(`![](../assets/images/${asset.name})`);
+    setStatusMessage("Markdown image link copied.");
+  }
+
+  async function handleDeleteAsset(asset: AssetSummary): Promise<void> {
+    if (projectId === null) {
+      return;
+    }
+
+    try {
+      await deleteAsset(projectId, asset.id);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.code === "ASSET_IN_USE" &&
+        window.confirm(
+          "This asset is still referenced by one or more documents. Delete it anyway?",
+        )
+      ) {
+        await deleteAsset(projectId, asset.id, true);
+      } else {
+        setStatusMessage(getErrorMessage(error));
+        return;
+      }
+    }
+
+    await refreshProjectData(projectId);
+  }
+
+  function applyInline(before: string, after?: string): void {
+    editorRef.current?.wrapSelection(before, after);
+  }
+
+  function applyBlock(prefix: string, placeholderText?: string): void {
+    editorRef.current?.block(prefix, placeholderText);
+  }
+
+  const breadcrumbItems =
+    selectedDocument === null
+      ? []
+      : buildBreadcrumbs(navigation, selectedDocument.id);
+  const breadcrumbLabel = breadcrumbItems.map((item) => item.title).join(" / ");
+
+  if (bootstrapping) {
+    return <main className="loading-state">Loading Lorendoc...</main>;
+  }
+
+  if (projects.length === 0 || routeMissing !== null) {
+    return (
+      <>
+        <main className="empty-state-shell">
+          <section className="empty-state-card">
+            <div className="welcome-icon" aria-hidden="true">
+              {routeMissing !== null ? "!" : "📖"}
+            </div>
+            {routeMissing !== null ? (
+              <>
+                <h1>Project not found</h1>
+                <p>
+                  The project <strong>{routeMissing.projectSlug}</strong> is not
+                  available. Choose another project or create a new one.
+                </p>
+                {projects.length > 0 ? (
+                  <div className="welcome-actions">
+                    <ProjectSwitcher
+                      projects={projects}
+                      activeSlug={null}
+                      onSelect={(slug) => {
+                        setRouteMissing(null);
+                        requestProjectSwitch(slug);
+                      }}
+                      onCreateProject={() => {
+                        setCreateProjectError(null);
+                        setCreateDialogOpen(true);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => {
+                      setCreateProjectError(null);
+                      setCreateDialogOpen(true);
+                    }}
+                  >
+                    + Create project
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <h1>Welcome to Lorendoc</h1>
+                <p>Create your first documentation project.</p>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => {
+                    setCreateProjectError(null);
+                    setCreateDialogOpen(true);
+                  }}
+                >
+                  + Create project
+                </button>
+              </>
+            )}
+            <p className="status-inline">{statusMessage}</p>
+          </section>
+        </main>
+        <CreateProjectDialog
+          open={createDialogOpen}
+          submitting={creatingProject}
+          errorMessage={createProjectError}
+          onClose={() => {
+            if (!creatingProject) {
+              setCreateDialogOpen(false);
+              setCreateProjectError(null);
+            }
+          }}
+          onSubmit={handleCreateProject}
+        />
+      </>
+    );
+  }
+
+  return (
+    <main
+      className="workspace-shell"
+      onClick={() => {
+        if (menuOpenId !== null) {
+          setMenuOpenId(null);
+        }
+      }}
+    >
+      <input
+        ref={uploadInputRef}
+        hidden
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file !== undefined) {
+            void handleAssetUpload(file);
+          }
+          event.target.value = "";
+        }}
+      />
+      <header className="app-header">
+        <div className="header-brand">
+          <span className="logo-mark" aria-hidden="true">
+            L
+          </span>
+          <span className="brand-name">Lorendoc</span>
+          <ProjectSwitcher
+            projects={projects}
+            activeSlug={projectId}
+            onSelect={(slug) => requestProjectSwitch(slug)}
+            onCreateProject={() => {
+              setCreateProjectError(null);
+              setCreateDialogOpen(true);
+            }}
+          />
+        </div>
+        <div className="mode-switch" role="tablist" aria-label="Editor modes">
+          {(["edit", "split", "preview"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={mode === item ? "is-active" : undefined}
+              onClick={() => setMode(item)}
+            >
+              {item.charAt(0).toUpperCase()}
+              {item.slice(1)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="primary-button"
+          disabled={!hasUnsavedChanges || saveState === "saving"}
+          onClick={() => void handleSave()}
+        >
+          {saveState === "saving" ? "Saving..." : "Save"}
+        </button>
+      </header>
+
+      <div className="workspace-main">
+        <aside
+          className="sidebar"
+          style={{ width: `${String(sidebarWidth)}px` }}
+        >
+          <section className="sidebar-section">
+            <div className="sidebar-section-header">
+              <p className="section-label">Documentation</p>
+              <div className="icon-actions">
+                <button
+                  type="button"
+                  className="icon-button"
+                  title="Add root page"
+                  aria-label="Add root page"
+                  onClick={() =>
+                    beginInlineCreate({ mode: "root", parentId: null })
+                  }
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <nav className="tree" aria-label="Documentation pages">
+              {navigation.length === 0 && draftCreate?.mode !== "root" ? (
+                <p className="placeholder-copy">
+                  Create a page to start structuring docs.
+                </p>
+              ) : (
+                <NavigationTree
+                  items={navigation}
+                  depth={1}
+                  parentId={null}
+                  expanded={isExpanded}
+                  draftCreate={draftCreate}
+                  inlineCreateInputRef={inlineCreateInputRef}
+                  creatingPage={creatingPage}
+                  menuOpenId={menuOpenId}
+                  navigation={navigation}
+                  selectedDocumentId={selectedDocumentId}
+                  onSelectDocument={(documentId) =>
+                    void handleDocumentSelection(documentId)
+                  }
+                  onToggleExpanded={(pageId) =>
+                    setPageExpanded(pageId, !isExpanded(pageId))
+                  }
+                  onToggleMenu={(nodeId) =>
+                    setMenuOpenId((current) =>
+                      current === nodeId ? null : nodeId,
+                    )
+                  }
+                  onBeginChildCreate={(parentId) =>
+                    beginInlineCreate({ mode: "child", parentId })
+                  }
+                  onBeginSiblingCreate={(afterId, parentId) =>
+                    beginInlineCreate({ mode: "sibling", parentId, afterId })
+                  }
+                  onDraftCreateChange={(title) =>
+                    setDraftCreate((current) =>
+                      current === null ? null : { ...current, title },
+                    )
+                  }
+                  onDraftCreateCancel={() => setDraftCreate(null)}
+                  onDraftCreateSubmit={() => void submitInlineCreate()}
+                  onRenamePage={(page) => void handleRenamePage(page)}
+                  onDuplicatePage={(page) => void handleDuplicatePage(page)}
+                  onDeletePage={(page) => void handleDeletePage(page)}
+                  onMovePage={(page) => handleMovePage(page)}
+                  onReorderPage={(page, direction) =>
+                    handleReorderPage(page, direction)
+                  }
+                />
+              )}
+              {navigation.length === 0 && draftCreate?.mode === "root" ? (
+                <ul className="tree-list">
+                  <InlineCreateRow
+                    draftCreate={draftCreate}
+                    depth={1}
+                    inlineCreateInputRef={inlineCreateInputRef}
+                    creatingPage={creatingPage}
+                    onDraftCreateChange={(title) =>
+                      setDraftCreate((current) =>
+                        current === null ? null : { ...current, title },
+                      )
+                    }
+                    onDraftCreateCancel={() => setDraftCreate(null)}
+                    onDraftCreateSubmit={() => void submitInlineCreate()}
+                  />
+                </ul>
+              ) : null}
+            </nav>
+          </section>
+
+          <section className="sidebar-section resources-section">
+            <p className="section-label">Resources</p>
+            <button
+              type="button"
+              className={`resource-item ${showAssets ? "is-active" : ""}`}
+              onClick={() => {
+                setMainPanel("editor");
+                setShowAssets((current) => !current);
+              }}
+            >
+              <span>Assets</span>
+              <span className="resource-badge">{assets.length}</span>
+            </button>
+            <button
+              type="button"
+              className={`resource-item ${mainPanel === "settings" ? "is-active" : ""}`}
+              onClick={() => {
+                setShowAssets(false);
+                setSettingsError(null);
+                setMainPanel("settings");
+              }}
+            >
+              <span>Project settings</span>
+            </button>
+          </section>
+
+          <div className="sidebar-footer">
+            <span>{projectLoading ? "Loading..." : "Lorendoc"}</span>
+            <label className="range-control compact-range">
+              Width
+              <input
+                type="range"
+                min="220"
+                max="420"
+                value={sidebarWidth}
+                onChange={(event) =>
+                  setSidebarWidth(Number(event.target.value))
+                }
+              />
+            </label>
+          </div>
+        </aside>
+
+        <section className="editor-section">
+          {mainPanel === "settings" && project !== null ? (
+            <ProjectSettingsPanel
+              project={project}
+              saving={settingsSaving}
+              deleting={settingsDeleting}
+              errorMessage={settingsError}
+              onSave={(input) => void handleSaveProject(input)}
+              onDelete={(slug) => requestDeleteProject(slug)}
+              onClose={() => setMainPanel("editor")}
+            />
+          ) : selectedDocument === null ? (
+            <section className="blank-workspace">
+              {navigation.length === 0 ? (
+                <>
+                  <div className="welcome-icon" aria-hidden="true">
+                    📄
+                  </div>
+                  <h2>Your project is ready</h2>
+                  <p>Create your first page to start writing documentation.</p>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() =>
+                      beginInlineCreate({ mode: "root", parentId: null })
+                    }
+                  >
+                    + Create first page
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h2>No page selected</h2>
+                  <p>
+                    Select a page from the navigation tree or create a new one.
+                  </p>
+                </>
+              )}
+            </section>
+          ) : (
+            <>
+              <div className="workspace-header">
+                <nav className="breadcrumbs" aria-label="Breadcrumb">
+                  {breadcrumbLabel}
+                </nav>
+              </div>
+              <div className="toolbar" aria-label="Formatting toolbar">
+                <button
+                  type="button"
+                  title="Heading"
+                  onClick={() => applyBlock("# ", "Heading")}
+                >
+                  H1
+                </button>
+                <button
+                  type="button"
+                  title="Bold"
+                  onClick={() => applyInline("**")}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  title="Italic"
+                  onClick={() => applyInline("*")}
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  title="Strikethrough"
+                  onClick={() => applyInline("~~")}
+                >
+                  S
+                </button>
+                <span className="toolbar-divider" />
+                <button
+                  type="button"
+                  title="Bullet list"
+                  onClick={() => applyBlock("- ", "List item")}
+                >
+                  •
+                </button>
+                <button
+                  type="button"
+                  title="Ordered list"
+                  onClick={() => applyBlock("1. ", "List item")}
+                >
+                  1.
+                </button>
+                <button
+                  type="button"
+                  title="Task list"
+                  onClick={() => applyBlock("- [ ] ", "Task item")}
+                >
+                  ☑
+                </button>
+                <span className="toolbar-divider" />
+                <button
+                  type="button"
+                  title="Link"
+                  onClick={() => applyInline("[", "](https://example.com)")}
+                >
+                  🔗
+                </button>
+                <button
+                  type="button"
+                  title="Image"
+                  onClick={() => uploadInputRef.current?.click()}
+                >
+                  🖼
+                </button>
+                <button
+                  type="button"
+                  title="Inline code"
+                  onClick={() => applyInline("`")}
+                >
+                  {"</>"}
+                </button>
+                <button
+                  type="button"
+                  title="Code block"
+                  onClick={() =>
+                    editorRef.current?.insertText("```\ncode\n```\n")
+                  }
+                >
+                  ```
+                </button>
+                <button
+                  type="button"
+                  title="Quote"
+                  onClick={() => applyBlock("> ", "Quote")}
+                >
+                  “
+                </button>
+                <button
+                  type="button"
+                  title="Horizontal rule"
+                  onClick={() => editorRef.current?.insertText("\n---\n")}
+                >
+                  —
+                </button>
+                <button
+                  type="button"
+                  title="Table"
+                  onClick={() =>
+                    editorRef.current?.insertText(
+                      "\n| Column | Column |\n| --- | --- |\n| Value | Value |\n",
+                    )
+                  }
+                >
+                  ⊞
+                </button>
+              </div>
+              <div
+                className={`editor-layout mode-${mode}`}
+                style={{ ["--split-ratio" as string]: String(splitRatio) }}
+              >
+                <section className="editor-pane">
+                  <MarkdownEditor
+                    ref={editorRef}
+                    value={draftContent}
+                    onChange={(nextValue) => {
+                      setDraftContent(nextValue);
+                      setSaveState(
+                        nextValue === selectedDocument.content
+                          ? "saved"
+                          : "unsaved",
+                      );
+                    }}
+                    onCursorChange={setCursor}
+                    onImageDrop={async (file) => {
+                      await handleAssetUpload(file);
+                    }}
+                  />
+                  <div className="editor-footer">
+                    <span
+                      className={`save-pill ${hasUnsavedChanges ? "is-unsaved" : "is-saved"}`}
+                    >
+                      <span className="save-dot" aria-hidden="true" />
+                      {saveLabel(saveState)}
+                    </span>
+                    {mode === "split" ? (
+                      <label className="range-control compact-range">
+                        Split
+                        <input
+                          type="range"
+                          min="0.25"
+                          max="0.75"
+                          step="0.05"
+                          value={splitRatio}
+                          onChange={(event) =>
+                            setSplitRatio(Number(event.target.value))
+                          }
+                        />
+                      </label>
+                    ) : null}
+                  </div>
+                </section>
+                <section className="preview-pane">
+                  <div className="preview-header">Live Preview</div>
+                  <MarkdownPreview
+                    content={draftContent}
+                    projectSlug={projectId}
+                    pages={navigation}
+                    onPageLink={(documentId) =>
+                      void handleDocumentSelection(documentId)
+                    }
+                  />
+                </section>
+              </div>
+            </>
+          )}
+        </section>
+
+        {showAssets ? (
+          <aside className="asset-drawer" aria-label="Project assets">
+            <div className="asset-panel-header">
+              <strong>Images</strong>
+              <div className="icon-actions">
+                <button
+                  type="button"
+                  className="primary-button small-button"
+                  onClick={() => uploadInputRef.current?.click()}
+                >
+                  Upload
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Close images"
+                  onClick={() => setShowAssets(false)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <div className="asset-list">
+              {assets.length === 0 ? (
+                <p className="placeholder-copy">No images uploaded yet.</p>
+              ) : (
+                assets.map((asset) => (
+                  <article key={asset.id} className="asset-card">
+                    <img
+                      alt={asset.name}
+                      src={assetFileUrl(projectId ?? "", asset.id)}
+                    />
+                    <div className="asset-meta">
+                      <strong>{asset.name}</strong>
+                      <span>{formatBytes(asset.size)}</span>
+                    </div>
+                    <div className="asset-actions">
+                      <button
+                        type="button"
+                        onClick={() => handleInsertAsset(asset)}
+                      >
+                        Insert
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyAsset(asset)}
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteAsset(asset)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          </aside>
+        ) : null}
+      </div>
+
+      <footer className="status-bar">
+        <span className="status-left">{statusMessage}</span>
+        <span className="status-right">
+          Ln {cursor.line} · Markdown · UTF-8 · {lineCount} lines
+        </span>
+      </footer>
+
+      {pendingAction !== null ? (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="dialog-card" role="dialog" aria-modal="true">
+            <h2>Unsaved changes</h2>
+            <p>Save the current page before continuing?</p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void confirmPendingAction("save")}
+              >
+                Save and continue
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmPendingAction("discard")}
+              >
+                Discard changes
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmPendingAction("cancel")}
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      <CreateProjectDialog
+        open={createDialogOpen}
+        submitting={creatingProject}
+        errorMessage={createProjectError}
+        onClose={() => {
+          if (!creatingProject) {
+            setCreateDialogOpen(false);
+            setCreateProjectError(null);
+          }
+        }}
+        onSubmit={handleCreateProject}
+      />
+    </main>
+  );
+}
+
+interface NavigationTreeProps {
+  items: Page[];
+  depth: number;
+  parentId: string | null;
+  navigation: Page[];
+  expanded(pageId: string): boolean;
+  draftCreate: DraftCreate | null;
+  inlineCreateInputRef: RefObject<HTMLInputElement | null>;
+  creatingPage: boolean;
+  menuOpenId: string | null;
+  selectedDocumentId: string | null;
+  onSelectDocument(documentId: string): void;
+  onToggleExpanded(pageId: string): void;
+  onToggleMenu(nodeId: string): void;
+  onBeginChildCreate(parentId: string): void;
+  onBeginSiblingCreate(afterId: string, parentId: string | null): void;
+  onDraftCreateChange(title: string): void;
+  onDraftCreateCancel(): void;
+  onDraftCreateSubmit(): void;
+  onRenamePage(page: Page): void;
+  onDuplicatePage(page: Page): void;
+  onDeletePage(page: Page): void;
+  onMovePage(page: Page): void;
+  onReorderPage(page: Page, direction: -1 | 1): void;
+}
+
+function NavigationTree({
+  items,
+  depth,
+  parentId,
+  navigation,
+  expanded,
+  draftCreate,
+  inlineCreateInputRef,
+  creatingPage,
+  menuOpenId,
+  selectedDocumentId,
+  onSelectDocument,
+  onToggleExpanded,
+  onToggleMenu,
+  onBeginChildCreate,
+  onBeginSiblingCreate,
+  onDraftCreateChange,
+  onDraftCreateCancel,
+  onDraftCreateSubmit,
+  onRenamePage,
+  onDuplicatePage,
+  onDeletePage,
+  onMovePage,
+  onReorderPage,
+}: NavigationTreeProps) {
+  const rows: ReactNode[] = [];
+
+  for (const item of items) {
+    const children = item.children ?? [];
+    const hasChildren = children.length > 0;
+    const isOpen = expanded(item.id);
+    const location = findLocation(navigation, item.id);
+    const siblingCount =
+      location === undefined
+        ? 0
+        : location.parentId === null
+          ? navigation.length
+          : (findPage(navigation, location.parentId)?.children?.length ?? 0);
+    const canMoveUp = location !== undefined && location.index > 0;
+    const canMoveDown =
+      location !== undefined && location.index < siblingCount - 1;
+    const canAddSubpage = depth < MAX_PAGE_DEPTH;
+
+    const childDraftActive =
+      draftCreate?.mode === "child" && draftCreate.parentId === item.id;
+    const showNestedTree = (hasChildren && isOpen) || childDraftActive;
+
+    rows.push(
+      <li key={item.id} className="tree-item">
+        <PageRow
+          listParentId={parentId}
+          page={item}
+          hasChildren={hasChildren}
+          isOpen={isOpen}
+          selectedDocumentId={selectedDocumentId}
+          menuOpenId={menuOpenId}
+          canAddSubpage={canAddSubpage}
+          canMoveUp={canMoveUp}
+          canMoveDown={canMoveDown}
+          onSelectDocument={onSelectDocument}
+          onToggleExpanded={onToggleExpanded}
+          onToggleMenu={onToggleMenu}
+          onBeginChildCreate={onBeginChildCreate}
+          onBeginSiblingCreate={onBeginSiblingCreate}
+          onRenamePage={onRenamePage}
+          onDuplicatePage={onDuplicatePage}
+          onDeletePage={onDeletePage}
+          onMovePage={onMovePage}
+          onReorderPage={onReorderPage}
+        />
+        {showNestedTree ? (
+          <NavigationTree
+            items={hasChildren && isOpen ? children : []}
+            depth={depth + 1}
+            parentId={item.id}
+            navigation={navigation}
+            expanded={expanded}
+            draftCreate={draftCreate}
+            inlineCreateInputRef={inlineCreateInputRef}
+            creatingPage={creatingPage}
+            menuOpenId={menuOpenId}
+            selectedDocumentId={selectedDocumentId}
+            onSelectDocument={onSelectDocument}
+            onToggleExpanded={onToggleExpanded}
+            onToggleMenu={onToggleMenu}
+            onBeginChildCreate={onBeginChildCreate}
+            onBeginSiblingCreate={onBeginSiblingCreate}
+            onDraftCreateChange={onDraftCreateChange}
+            onDraftCreateCancel={onDraftCreateCancel}
+            onDraftCreateSubmit={onDraftCreateSubmit}
+            onRenamePage={onRenamePage}
+            onDuplicatePage={onDuplicatePage}
+            onDeletePage={onDeletePage}
+            onMovePage={onMovePage}
+            onReorderPage={onReorderPage}
+          />
+        ) : null}
+      </li>,
+    );
+
+    if (
+      draftCreate?.mode === "sibling" &&
+      draftCreate.afterId === item.id &&
+      draftCreate.parentId === parentId
+    ) {
+      rows.push(
+        <li key={`create-after-${item.id}`} className="tree-item">
+          <InlineCreateRow
+            draftCreate={draftCreate}
+            depth={depth}
+            inlineCreateInputRef={inlineCreateInputRef}
+            creatingPage={creatingPage}
+            onDraftCreateChange={onDraftCreateChange}
+            onDraftCreateCancel={onDraftCreateCancel}
+            onDraftCreateSubmit={onDraftCreateSubmit}
+          />
+        </li>,
+      );
+    }
+  }
+
+  const showChildDraft =
+    draftCreate?.mode === "child" && draftCreate.parentId === parentId;
+
+  const showRootDraftEnd =
+    draftCreate?.mode === "root" && parentId === null && items.length > 0;
+
+  return (
+    <ul className="tree-list">
+      {rows}
+      {showChildDraft ? (
+        <li className="tree-item">
+          <InlineCreateRow
+            draftCreate={draftCreate}
+            depth={depth + 1}
+            inlineCreateInputRef={inlineCreateInputRef}
+            creatingPage={creatingPage}
+            onDraftCreateChange={onDraftCreateChange}
+            onDraftCreateCancel={onDraftCreateCancel}
+            onDraftCreateSubmit={onDraftCreateSubmit}
+          />
+        </li>
+      ) : null}
+      {showRootDraftEnd ? (
+        <li className="tree-item">
+          <InlineCreateRow
+            draftCreate={draftCreate}
+            depth={1}
+            inlineCreateInputRef={inlineCreateInputRef}
+            creatingPage={creatingPage}
+            onDraftCreateChange={onDraftCreateChange}
+            onDraftCreateCancel={onDraftCreateCancel}
+            onDraftCreateSubmit={onDraftCreateSubmit}
+          />
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+interface PageRowProps {
+  listParentId: string | null;
+  page: Page;
+  hasChildren: boolean;
+  isOpen: boolean;
+  selectedDocumentId: string | null;
+  menuOpenId: string | null;
+  canAddSubpage: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onSelectDocument(documentId: string): void;
+  onToggleExpanded(pageId: string): void;
+  onToggleMenu(nodeId: string): void;
+  onBeginChildCreate(parentId: string): void;
+  onBeginSiblingCreate(afterId: string, parentId: string | null): void;
+  onRenamePage(page: Page): void;
+  onDuplicatePage(page: Page): void;
+  onDeletePage(page: Page): void;
+  onMovePage(page: Page): void;
+  onReorderPage(page: Page, direction: -1 | 1): void;
+}
+
+function PageRow({
+  listParentId,
+  page,
+  hasChildren,
+  isOpen,
+  selectedDocumentId,
+  menuOpenId,
+  canAddSubpage,
+  canMoveUp,
+  canMoveDown,
+  onSelectDocument,
+  onToggleExpanded,
+  onToggleMenu,
+  onBeginChildCreate,
+  onBeginSiblingCreate,
+  onRenamePage,
+  onDuplicatePage,
+  onDeletePage,
+  onMovePage,
+  onReorderPage,
+}: PageRowProps) {
+  return (
+    <div
+      className={`tree-row ${selectedDocumentId === page.id ? "is-selected" : ""}`}
+    >
+      {hasChildren ? (
+        <button
+          type="button"
+          className="tree-expand-toggle"
+          aria-expanded={isOpen}
+          aria-label={isOpen ? "Collapse section" : "Expand section"}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleExpanded(page.id);
+          }}
+        >
+          {isOpen ? "▾" : "▸"}
+        </button>
+      ) : (
+        <span className="tree-expand-spacer" aria-hidden="true" />
+      )}
+      <button
+        type="button"
+        className="tree-title"
+        onClick={() => onSelectDocument(page.id)}
+      >
+        {page.title}
+      </button>
+      <div className="tree-row-actions">
+        <button
+          type="button"
+          className="icon-button tree-add-button"
+          title="Add subpage"
+          aria-label={`Add subpage under ${page.title}`}
+          disabled={!canAddSubpage}
+          onClick={(event) => {
+            event.stopPropagation();
+            onBeginChildCreate(page.id);
+          }}
+        >
+          +
+        </button>
+        <div className="tree-menu-wrap">
+          <button
+            type="button"
+            className="icon-button menu-trigger"
+            aria-label={`Actions for ${page.title}`}
+            aria-expanded={menuOpenId === page.id}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleMenu(page.id);
+            }}
+          >
+            ···
+          </button>
+          {menuOpenId === page.id ? (
+            <div
+              className="context-menu"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                disabled={!canAddSubpage}
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onBeginChildCreate(page.id);
+                }}
+              >
+                Add subpage
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onBeginSiblingCreate(page.id, listParentId);
+                }}
+              >
+                Add sibling
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onRenamePage(page);
+                }}
+              >
+                Rename
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onDuplicatePage(page);
+                }}
+              >
+                Duplicate
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onMovePage(page);
+                }}
+              >
+                Move to
+              </button>
+              <button
+                type="button"
+                disabled={!canMoveUp}
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onReorderPage(page, -1);
+                }}
+              >
+                Move up
+              </button>
+              <button
+                type="button"
+                disabled={!canMoveDown}
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onReorderPage(page, 1);
+                }}
+              >
+                Move down
+              </button>
+              <button
+                type="button"
+                className="danger-action"
+                onClick={() => {
+                  onToggleMenu(page.id);
+                  onDeletePage(page);
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface InlineCreateRowProps {
+  draftCreate: DraftCreate;
+  depth: number;
+  inlineCreateInputRef: RefObject<HTMLInputElement | null>;
+  creatingPage: boolean;
+  onDraftCreateChange(title: string): void;
+  onDraftCreateCancel(): void;
+  onDraftCreateSubmit(): void;
+}
+
+function InlineCreateRow({
+  draftCreate,
+  depth,
+  inlineCreateInputRef,
+  creatingPage,
+  onDraftCreateChange,
+  onDraftCreateCancel,
+  onDraftCreateSubmit,
+}: InlineCreateRowProps) {
+  return (
+    <div
+      className="tree-row tree-inline-create"
+      style={{ paddingLeft: `${String(Math.max(0, depth - 1) * 0.9)}rem` }}
+    >
+      <span className="tree-expand-spacer" aria-hidden="true" />
+      <input
+        ref={inlineCreateInputRef}
+        className="tree-inline-create-input"
+        value={draftCreate.title}
+        disabled={creatingPage}
+        aria-label="New page title"
+        onChange={(event) => onDraftCreateChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            onDraftCreateSubmit();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onDraftCreateCancel();
+          }
+        }}
+        onClick={(event) => event.stopPropagation()}
+      />
+    </div>
+  );
+}
+
+function flattenPages(items: Page[]): Page[] {
+  return items.flatMap((page) => [page, ...flattenPages(page.children ?? [])]);
+}
+
+function findPage(items: Page[], pageId: string): Page | undefined {
+  for (const page of items) {
+    if (page.id === pageId) {
+      return page;
+    }
+
+    const nested = findPage(page.children ?? [], pageId);
+    if (nested !== undefined) {
+      return nested;
+    }
+  }
+
+  return undefined;
+}
+
+function findLocation(
+  items: Page[],
+  pageId: string,
+  parentId: string | null = null,
+): { parentId: string | null; index: number } | undefined {
+  for (const [index, page] of items.entries()) {
+    if (page.id === pageId) {
+      return { parentId, index };
+    }
+
+    const nested = findLocation(page.children ?? [], pageId, page.id);
+    if (nested !== undefined) {
+      return nested;
+    }
+  }
+
+  return undefined;
+}
+
+function buildBreadcrumbs(items: Page[], pageId: string): Page[] {
+  for (const page of items) {
+    if (page.id === pageId) {
+      return [page];
+    }
+
+    const nested = buildBreadcrumbs(page.children ?? [], pageId);
+    if (nested.length > 0) {
+      return [page, ...nested];
+    }
+  }
+
+  return [];
+}
+
+function collectAncestorIds(items: Page[], pageId: string): string[] {
+  for (const page of items) {
+    if (page.id === pageId) {
+      return [];
+    }
+
+    if (findPage(page.children ?? [], pageId) !== undefined) {
+      return [page.id, ...collectAncestorIds(page.children ?? [], pageId)];
+    }
+  }
+
+  return [];
+}
+
+function pageDepth(
+  items: Page[],
+  pageId: string,
+  depth = 1,
+): number | undefined {
+  for (const page of items) {
+    if (page.id === pageId) {
+      return depth;
+    }
+
+    const nested = pageDepth(page.children ?? [], pageId, depth + 1);
+    if (nested !== undefined) {
+      return nested;
+    }
+  }
+
+  return undefined;
+}
+
+function collectDescendantIds(page: Page): string[] {
+  const ids = [page.id];
+  for (const child of page.children ?? []) {
+    ids.push(...collectDescendantIds(child));
+  }
+  return ids;
+}
+
+function findFirstPage(items: Page[]): Page | undefined {
+  const first = items[0];
+  return first;
+}
+
+function saveLabel(saveState: SaveState): string {
+  switch (saveState) {
+    case "loading":
+      return "Loading";
+    case "saved":
+      return "Saved";
+    case "unsaved":
+      return "Unsaved changes";
+    case "saving":
+      return "Saving";
+    case "failed":
+      return "Save failed";
+    case "conflict":
+      return "Conflict detected";
+  }
+}
+
+function formatBytes(size: number): string {
+  if (size < 1024) {
+    return `${String(size)} B`;
+  }
+
+  return `${(size / 1024).toFixed(1)} KB`;
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : "An unexpected error occurred";
+}
