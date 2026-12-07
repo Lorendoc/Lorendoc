@@ -105,3 +105,43 @@ describe("production web application", () => {
     expect(response.body).not.toContain("must-not-be-served");
   });
 });
+
+describe("development Vite redirect", () => {
+  it("redirects browser navigation from the API port to Vite", async () => {
+    const app = buildApp();
+    openApps.push(app);
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/projects/fireroute/pages/abc",
+      headers: {
+        accept: "text/html",
+      },
+    });
+
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(
+      "http://127.0.0.1:5173/projects/fireroute/pages/abc",
+    );
+  });
+
+  it("keeps unknown API routes as JSON 404", async () => {
+    const app = buildApp();
+    openApps.push(app);
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/missing",
+      headers: {
+        accept: "text/html",
+      },
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({
+      error: {
+        code: "NOT_FOUND",
+      },
+    });
+  });
+});

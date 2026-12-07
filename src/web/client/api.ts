@@ -5,6 +5,7 @@ import type {
   NavigationDiagnostic,
   NavigationDocument,
   Page,
+  PreviewDocument,
   ProjectRecord,
 } from "../types";
 
@@ -231,6 +232,18 @@ export function previewDelete(
   return requestJson(
     `/api/v1/projects/${projectId}/documents/${documentId}/delete-preview`,
   );
+}
+
+export function compilePreview(
+  projectSlug: string,
+  input: { pageId: string; source: string },
+  init?: { signal?: AbortSignal },
+): Promise<PreviewDocument> {
+  return requestJson(`/api/v1/projects/${projectSlug}/preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+    ...(init?.signal === undefined ? {} : { signal: init.signal }),
+  });
 }
 
 export async function listAssets(projectId: string): Promise<AssetSummary[]> {

@@ -48,3 +48,35 @@ export interface DeletePreview {
   descendantCount: number;
   referencedBy: Array<{ id: string; title: string }>;
 }
+
+export interface PreviewHeading {
+  id: string;
+  title: string;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+export interface PreviewDiagnostic {
+  severity: "warning" | "error";
+  code: string;
+  message: string;
+  line?: number;
+  column?: number;
+}
+
+export interface PreviewDocument {
+  html: string;
+  headings: PreviewHeading[];
+  links: Array<{
+    href: string;
+    kind: string;
+    targetPageId?: string;
+    fragment?: string;
+  }>;
+  assets: Array<{
+    href: string;
+    fileName?: string;
+    resolved: boolean;
+  }>;
+  plainText: string;
+  diagnostics: PreviewDiagnostic[];
+}

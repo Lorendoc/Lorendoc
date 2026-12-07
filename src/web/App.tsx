@@ -737,6 +737,45 @@ export function App() {
     await openDocument(projectId, documentId);
   }
 
+  async function handlePreviewPageLink(
+    documentId: string,
+    fragment?: string,
+  ): Promise<void> {
+    if (projectId === null) {
+      return;
+    }
+
+    if (documentId === selectedDocumentId) {
+      if (fragment !== undefined && fragment.length > 0) {
+        scrollPreviewToFragment(fragment);
+      }
+      return;
+    }
+
+    if (hasUnsavedChanges) {
+      queueGuardedAction({ kind: "open", documentId });
+      return;
+    }
+
+    await openDocument(projectId, documentId);
+    if (fragment !== undefined && fragment.length > 0) {
+      window.setTimeout(() => {
+        scrollPreviewToFragment(fragment);
+      }, 400);
+    }
+  }
+
+  function scrollPreviewToFragment(fragment: string): void {
+    const root = document.querySelector(".markdown-preview");
+    if (!(root instanceof HTMLElement)) {
+      return;
+    }
+    const element = root.querySelector(`#${CSS.escape(fragment)}`);
+    if (element instanceof HTMLElement) {
+      element.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }
+
   async function confirmPendingAction(
     decision: "save" | "discard" | "cancel",
   ): Promise<void> {
@@ -1730,11 +1769,13 @@ export function App() {
                 <section className="preview-pane">
                   <div className="preview-header">Live Preview</div>
                   <MarkdownPreview
+                    key={`${projectId ?? ""}:${selectedDocumentId ?? ""}`}
                     content={draftContent}
                     projectSlug={projectId}
-                    pages={navigation}
-                    onPageLink={(documentId) =>
-                      void handleDocumentSelection(documentId)
+                    pageId={selectedDocumentId}
+                    visible={mode !== "edit"}
+                    onPageLink={(documentId, fragment) =>
+                      void handlePreviewPageLink(documentId, fragment)
                     }
                   />
                 </section>

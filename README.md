@@ -1,7 +1,8 @@
 # Lorendoc
 
 Lorendoc is an open-source, self-hosted documentation management platform built
-around Markdown content. Phase 1 provides a working multi-project editor.
+around Markdown content. Phase 1 provides a working multi-project editor. Phase
+2 adds a shared server Markdown Engine for Live Preview.
 
 ## Requirements
 
@@ -19,10 +20,14 @@ npm install
 npm run dev
 ```
 
-Fastify listens on `http://127.0.0.1:3000` and Vite on `http://127.0.0.1:5173`.
-Vite proxies `/api` to Fastify. Configuration is documented in `.env.example`;
-environment files are not loaded by the backend automatically — export variables
-in the shell or process manager.
+Open the editor at `http://127.0.0.1:5173`. Vite serves the UI there and proxies
+`/api/v1` to Fastify on `http://127.0.0.1:3000`. Browser visits to `:3000`
+redirect to Vite; API routes stay on `:3000`.
+
+`npm run dev:server` starts only the API. Use `npm run dev` for the full UI.
+
+Configuration is documented in `.env.example`; environment files are not loaded
+by the backend automatically — export variables in the shell or process manager.
 
 ## Production build and startup
 
@@ -74,14 +79,17 @@ Do not run conversion against real user data without an explicit backup review.
 - CodeMirror Markdown editing with Edit / Split / Preview
 - Explicit save with revision conflict detection
 - Image upload and asset panel
-- Relative Markdown links in preview
+- Shared server Markdown Engine for Live Preview
+- Relative Markdown link and asset resolution
+- Server-side syntax highlighting with light/dark compatible HTML
 - Development `pino-pretty` logs and production JSON logs
 
 ## Known limitations
 
 - No authentication; suitable only for trusted local or controlled environments
 - No Git history, Builder, Viewer, or WYSIWYG editor yet
-- Preview is a temporary sanitized renderer, not the future Markdown Engine
+- Preview styles are editor-oriented, not the final published documentation
+  theme
 
 ## Commands
 

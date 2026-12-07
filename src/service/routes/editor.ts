@@ -4,10 +4,11 @@ import fastifyMultipart from "@fastify/multipart";
 import type { FastifyInstance } from "fastify";
 
 import { AssetService } from "../assets/service.js";
+import { PreviewService } from "../documents/preview.js";
 import { DocumentService } from "../documents/service.js";
 import { NavigationService } from "../navigation/service.js";
 import { ProjectStore } from "../projects/store.js";
-import { AppError } from "../storage/fs.js";
+import { AppError, assertNotSymlink } from "../storage/fs.js";
 
 function parseString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
@@ -40,6 +41,7 @@ export async function registerEditorRoutes(
   const documentService = new DocumentService(projectStore, app.log);
   const navigationService = new NavigationService(projectStore, app.log);
   const assetService = new AssetService(projectStore, documentService, app.log);
+  const previewService = new PreviewService(projectStore, app.log);
 
   await projectStore.initialize();
 
@@ -236,6 +238,21 @@ export async function registerEditorRoutes(
     },
   );
 
+  app.post("/api/v1/projects/:projectSlug/preview", async (request) => {
+    const { projectSlug } = request.params as { projectSlug: string };
+    const body = request.body as
+      | {
+          pageId?: string;
+          source?: string;
+        }
+      | undefined;
+
+    return previewService.previewDocument(projectSlug, {
+      pageId: parseString(body?.pageId),
+      source: parseString(body?.source),
+    });
+  });
+
   app.post(
     "/api/v1/projects/:projectSlug/documents/:documentId/duplicate",
     async (request, reply) => {
@@ -301,6 +318,7 @@ export async function registerEditorRoutes(
         assetId: string;
       };
       const asset = await assetService.getAsset(projectSlug, assetId);
+      await assertNotSymlink(asset.path);
       const content = await readFile(asset.path);
 
       return reply.type(asset.mediaType).send(content);

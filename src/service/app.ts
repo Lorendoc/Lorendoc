@@ -6,7 +6,7 @@ import Fastify, {
 
 import { registerEditorRoutes } from "./routes/editor.js";
 import { AppError } from "./storage/fs.js";
-import { registerWebApp } from "./web.js";
+import { registerDevViteRedirect, registerWebApp } from "./web.js";
 
 interface BuildAppOptions {
   logger?: FastifyServerOptions["logger"];
@@ -18,6 +18,8 @@ interface BuildAppOptions {
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const app = Fastify({
     logger: options.logger ?? false,
+    // Allow Markdown preview payloads up to the compiler source limit plus JSON wrapping.
+    bodyLimit: 1_500_000,
   });
 
   app.get(
@@ -48,6 +50,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
 
   if (options.webRoot !== undefined) {
     registerWebApp(app, options.webRoot);
+  } else {
+    registerDevViteRedirect(app);
   }
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
