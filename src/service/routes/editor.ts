@@ -9,6 +9,7 @@ import { DocumentService } from "../documents/service.js";
 import { NavigationService } from "../navigation/service.js";
 import { ProjectStore } from "../projects/store.js";
 import { AppError, assertNotSymlink } from "../storage/fs.js";
+import { ViewerService } from "../viewer/index.js";
 
 function parseString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
@@ -42,6 +43,7 @@ export async function registerEditorRoutes(
   const navigationService = new NavigationService(projectStore, app.log);
   const assetService = new AssetService(projectStore, documentService, app.log);
   const previewService = new PreviewService(projectStore, app.log);
+  const viewerService = new ViewerService(projectStore, app.log);
 
   await projectStore.initialize();
 
@@ -252,6 +254,20 @@ export async function registerEditorRoutes(
       source: parseString(body?.source),
     });
   });
+
+  app.get("/api/v1/projects/:projectSlug/viewer", async (request) => {
+    const { projectSlug } = request.params as { projectSlug: string };
+    const query = request.query as { path?: string } | undefined;
+    return viewerService.getPage(projectSlug, query?.path);
+  });
+
+  app.get(
+    "/api/v1/projects/:projectSlug/viewer/search-index",
+    async (request) => {
+      const { projectSlug } = request.params as { projectSlug: string };
+      return viewerService.getSearchIndex(projectSlug);
+    },
+  );
 
   app.post(
     "/api/v1/projects/:projectSlug/documents/:documentId/duplicate",

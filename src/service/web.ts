@@ -99,7 +99,9 @@ export function registerDevViteRedirect(app: FastifyInstance): void {
       acceptsHtml(request.headers.accept);
 
     if (isBrowserNavigation) {
-      return reply.redirect(`${viteOrigin}${url.pathname}${url.search}${url.hash}`);
+      return reply.redirect(
+        `${viteOrigin}${url.pathname}${url.search}${url.hash}`,
+      );
     }
 
     return reply.status(404).send({

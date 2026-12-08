@@ -44,6 +44,7 @@ import type {
   Page,
   ProjectRecord,
 } from "./types";
+import { buildViewerPathFromPages } from "./viewer/navigationState";
 import { buildEditorPath, parseEditorRoute } from "./workspace/routes";
 import { sortProjects } from "./workspace/sortProjects";
 import {
@@ -162,6 +163,7 @@ export function App() {
     projectSlug: string;
     pageId?: string;
   } | null>(null);
+  const [viewDocsPromptOpen, setViewDocsPromptOpen] = useState(false);
 
   const hasUnsavedChanges =
     selectedDocument !== null && draftContent !== selectedDocument.content;
@@ -801,8 +803,58 @@ export function App() {
     await executeGuardedAction(action);
   }
 
+  function buildCurrentViewerHref(): string | null {
+    if (projectId === null) {
+      return null;
+    }
+    return buildViewerPathFromPages(projectId, navigation, selectedDocumentId);
+  }
+
+  function openViewerTab(href: string): void {
+    window.open(href, "_blank", "noopener,noreferrer");
+  }
+
+  function requestViewDocumentation(): void {
+    const href = buildCurrentViewerHref();
+    if (href === null) {
+      return;
+    }
+    if (hasUnsavedChangesRef.current) {
+      setViewDocsPromptOpen(true);
+      return;
+    }
+    openViewerTab(href);
+  }
+
+  async function confirmViewDocumentation(
+    decision: "save" | "saved" | "cancel",
+  ): Promise<void> {
+    if (decision === "cancel") {
+      setViewDocsPromptOpen(false);
+      return;
+    }
+
+    if (decision === "save") {
+      const saved = await handleSave();
+      if (!saved) {
+        return;
+      }
+    }
+
+    setViewDocsPromptOpen(false);
+    const href = buildCurrentViewerHref();
+    if (href !== null) {
+      openViewerTab(href);
+    }
+  }
+
   async function handleSave(): Promise<boolean> {
-    if (projectId === null || selectedDocument === null || !hasUnsavedChanges) {
+    if (projectId === null || selectedDocument === null) {
+      return false;
+    }
+
+    const canRetry = saveState === "failed" || saveState === "conflict";
+    if (!hasUnsavedChanges && !canRetry) {
       return false;
     }
 
@@ -1393,66 +1445,28 @@ export function App() {
           event.target.value = "";
         }}
       />
-      <header className="app-header">
-        <div className="header-brand">
-          <span className="logo-mark" aria-hidden="true">
-            L
-          </span>
-          <span className="brand-name">Lorendoc</span>
-          <ProjectSwitcher
-            projects={projects}
-            activeSlug={projectId}
-            onSelect={(slug) => requestProjectSwitch(slug)}
-            onCreateProject={() => {
-              setCreateProjectError(null);
-              setCreateDialogOpen(true);
-            }}
-          />
-        </div>
-        <div className="mode-switch" role="tablist" aria-label="Editor modes">
-          {(["edit", "split", "preview"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={mode === item ? "is-active" : undefined}
-              onClick={() => setMode(item)}
-            >
-              {item.charAt(0).toUpperCase()}
-              {item.slice(1)}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="primary-button"
-          disabled={!hasUnsavedChanges || saveState === "saving"}
-          onClick={() => void handleSave()}
-        >
-          {saveState === "saving" ? "Saving..." : "Save"}
-        </button>
-      </header>
-
       <div className="workspace-main">
         <aside
           className="sidebar"
           style={{ width: `${String(sidebarWidth)}px` }}
         >
+          <div className="sidebar-brand">
+            <span className="logo-mark" aria-hidden="true">
+              L
+            </span>
+            <span className="brand-name">Lorendoc</span>
+          </div>
           <section className="sidebar-section">
-            <div className="sidebar-section-header">
-              <p className="section-label">Documentation</p>
-              <div className="icon-actions">
-                <button
-                  type="button"
-                  className="icon-button"
-                  title="Add root page"
-                  aria-label="Add root page"
-                  onClick={() =>
-                    beginInlineCreate({ mode: "root", parentId: null })
-                  }
-                >
-                  +
-                </button>
-              </div>
+            <div className="sidebar-project-switcher">
+              <ProjectSwitcher
+                projects={projects}
+                activeSlug={projectId}
+                onSelect={(slug) => requestProjectSwitch(slug)}
+                onCreateProject={() => {
+                  setCreateProjectError(null);
+                  setCreateDialogOpen(true);
+                }}
+              />
             </div>
             <nav className="tree" aria-label="Documentation pages">
               {navigation.length === 0 && draftCreate?.mode !== "root" ? (
@@ -1522,6 +1536,17 @@ export function App() {
                 </ul>
               ) : null}
             </nav>
+            {draftCreate?.mode !== "root" ? (
+              <button
+                type="button"
+                className="tree-add-page"
+                onClick={() =>
+                  beginInlineCreate({ mode: "root", parentId: null })
+                }
+              >
+                + Add page
+              </button>
+            ) : null}
           </section>
 
           <section className="sidebar-section resources-section">
@@ -1551,7 +1576,9 @@ export function App() {
           </section>
 
           <div className="sidebar-footer">
-            <span>{projectLoading ? "Loading..." : "Lorendoc"}</span>
+            <span>
+              {projectLoading ? "Loading..." : "Powered by Lorendoc"}
+            </span>
             <label className="range-control compact-range">
               Width
               <input
@@ -1568,6 +1595,37 @@ export function App() {
         </aside>
 
         <section className="editor-section">
+          <header className="app-header">
+            <div className="header-actions">
+              <div
+                className="mode-switch"
+                role="tablist"
+                aria-label="Editor modes"
+              >
+                {(["edit", "split", "preview"] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    className={mode === item ? "is-active" : undefined}
+                    onClick={() => setMode(item)}
+                  >
+                    {item.charAt(0).toUpperCase()}
+                    {item.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="ghost-button"
+                disabled={projectId === null}
+                onClick={() => {
+                  requestViewDocumentation();
+                }}
+              >
+                View documentation
+              </button>
+            </div>
+          </header>
           {mainPanel === "settings" && project !== null ? (
             <ProjectSettingsPanel
               project={project}
@@ -1612,6 +1670,29 @@ export function App() {
                 <nav className="breadcrumbs" aria-label="Breadcrumb">
                   {breadcrumbLabel}
                 </nav>
+                <div className="document-save-actions">
+                  <span
+                    className={`save-pill ${savePillClass(saveState, hasUnsavedChanges)}`}
+                  >
+                    <span className="save-dot" aria-hidden="true" />
+                    {saveLabel(saveState)}
+                  </span>
+                  <button
+                    type="button"
+                    className="primary-button document-save-button"
+                    disabled={
+                      saveState === "saving" ||
+                      saveState === "loading" ||
+                      (!hasUnsavedChanges &&
+                        saveState !== "failed" &&
+                        saveState !== "conflict")
+                    }
+                    onClick={() => void handleSave()}
+                  >
+                    <SaveIcon />
+                    {saveButtonLabel(saveState)}
+                  </button>
+                </div>
               </div>
               <div className="toolbar" aria-label="Formatting toolbar">
                 <button
@@ -1742,14 +1823,8 @@ export function App() {
                       await handleAssetUpload(file);
                     }}
                   />
-                  <div className="editor-footer">
-                    <span
-                      className={`save-pill ${hasUnsavedChanges ? "is-unsaved" : "is-saved"}`}
-                    >
-                      <span className="save-dot" aria-hidden="true" />
-                      {saveLabel(saveState)}
-                    </span>
-                    {mode === "split" ? (
+                  {mode === "split" ? (
+                    <div className="editor-footer">
                       <label className="range-control compact-range">
                         Split
                         <input
@@ -1763,8 +1838,8 @@ export function App() {
                           }
                         />
                       </label>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
                 </section>
                 <section className="preview-pane">
                   <div className="preview-header">Live Preview</div>
@@ -1877,6 +1952,39 @@ export function App() {
               <button
                 type="button"
                 onClick={() => void confirmPendingAction("cancel")}
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {viewDocsPromptOpen ? (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="dialog-card" role="dialog" aria-modal="true">
+            <h2>Unsaved changes</h2>
+            <p>
+              The documentation viewer shows the saved version of this page.
+              Save before opening, or continue with the last saved content.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void confirmViewDocumentation("save")}
+              >
+                Save and open
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmViewDocumentation("saved")}
+              >
+                Open saved version
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmViewDocumentation("cancel")}
               >
                 Cancel
               </button>
@@ -2429,12 +2537,67 @@ function saveLabel(saveState: SaveState): string {
     case "unsaved":
       return "Unsaved changes";
     case "saving":
-      return "Saving";
+      return "Saving...";
     case "failed":
       return "Save failed";
     case "conflict":
       return "Conflict detected";
   }
+}
+
+function saveButtonLabel(saveState: SaveState): string {
+  switch (saveState) {
+    case "saving":
+      return "Saving";
+    case "failed":
+    case "conflict":
+      return "Retry";
+    default:
+      return "Save";
+  }
+}
+
+function savePillClass(
+  saveState: SaveState,
+  hasUnsavedChanges: boolean,
+): string {
+  if (saveState === "failed" || saveState === "conflict") {
+    return "is-failed";
+  }
+  if (saveState === "saving" || saveState === "loading") {
+    return "is-saving";
+  }
+  if (saveState === "unsaved" || hasUnsavedChanges) {
+    return "is-unsaved";
+  }
+  return "is-saved";
+}
+
+function SaveIcon() {
+  return (
+    <svg
+      className="document-save-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M3.5 2.5h7.2L13.5 5.3v8.2h-11V2.5Z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M5 2.5v3.5h5V2.5M5 13.5v-4h6v4"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 function formatBytes(size: number): string {

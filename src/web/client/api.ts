@@ -8,6 +8,7 @@ import type {
   PreviewDocument,
   ProjectRecord,
 } from "../types";
+import type { ViewerResponse, ViewerSearchIndex } from "../viewer/types";
 
 interface ApiErrorPayload {
   error?: {
@@ -305,4 +306,22 @@ export function deleteAsset(
 
 export function assetFileUrl(projectId: string, assetId: string): string {
   return `/api/v1/projects/${projectId}/assets/${encodeURIComponent(assetId)}/file`;
+}
+
+export function getViewerPage(
+  projectSlug: string,
+  path = "",
+): Promise<ViewerResponse> {
+  const query = path.length === 0 ? "" : `?path=${encodeURIComponent(path)}`;
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectSlug)}/viewer${query}`,
+  );
+}
+
+export function getViewerSearchIndex(
+  projectSlug: string,
+): Promise<ViewerSearchIndex> {
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectSlug)}/viewer/search-index`,
+  );
 }
