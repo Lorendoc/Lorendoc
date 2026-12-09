@@ -104,6 +104,8 @@ export class ProjectStore {
     await ensureDirectory(join(this.dataRoot, PROJECTS_DIRECTORY));
     await ensureDirectory(join(this.dataRoot, "temp"));
     await ensureDirectory(join(this.dataRoot, "backups"));
+    await ensureDirectory(join(this.dataRoot, "builds"));
+    await ensureDirectory(join(this.dataRoot, "build-reports"));
   }
 
   getPaths(projectSlug: string): ProjectPaths {

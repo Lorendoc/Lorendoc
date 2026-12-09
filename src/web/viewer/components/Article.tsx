@@ -11,6 +11,7 @@ interface ArticleProps {
   next: ViewerLink | null;
   onNavigate: (href: string) => void;
   contentRef?: { current: HTMLElement | null };
+  allowNativeNavigation?: boolean;
 }
 
 export function Article({
@@ -21,12 +22,17 @@ export function Article({
   next,
   onNavigate,
   contentRef,
+  allowNativeNavigation = false,
 }: ArticleProps) {
   const showFallbackTitle = !hasH1(article.headings);
 
   return (
     <div className="viewer-article-column">
-      <Breadcrumbs items={breadcrumbs} onNavigate={onNavigate} />
+      <Breadcrumbs
+        items={breadcrumbs}
+        onNavigate={onNavigate}
+        allowNativeNavigation={allowNativeNavigation}
+      />
       <article
         id="viewer-article"
         className="viewer-article"
@@ -44,7 +50,12 @@ export function Article({
           dangerouslySetInnerHTML={{ __html: article.html }}
         />
       </article>
-      <Pagination previous={previous} next={next} onNavigate={onNavigate} />
+      <Pagination
+        previous={previous}
+        next={next}
+        onNavigate={onNavigate}
+        allowNativeNavigation={allowNativeNavigation}
+      />
     </div>
   );
 }

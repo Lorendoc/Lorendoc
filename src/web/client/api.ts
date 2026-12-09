@@ -325,3 +325,62 @@ export function getViewerSearchIndex(
     `/api/v1/projects/${encodeURIComponent(projectSlug)}/viewer/search-index`,
   );
 }
+
+export function startProjectBuild(
+  projectSlug: string,
+): Promise<BuildResultPayload> {
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectSlug)}/build`,
+    { method: "POST" },
+  );
+}
+
+export function getProjectBuild(
+  projectSlug: string,
+): Promise<BuildReportPayload> {
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectSlug)}/build`,
+  );
+}
+
+export function buildPreviewUrl(projectSlug: string, path = ""): string {
+  const base = `/preview-build/${encodeURIComponent(projectSlug)}/`;
+  if (path.length === 0) {
+    return base;
+  }
+  return `${base}${path.replace(/^\//, "")}`;
+}
+
+export interface BuildDiagnosticPayload {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  pageId?: string;
+  pageTitle?: string;
+  sourceFile?: string;
+  line?: number;
+  column?: number;
+}
+
+export interface BuildResultPayload {
+  projectSlug: string;
+  projectTitle: string;
+  status: "success" | "completed_with_warnings" | "failed";
+  pageCount: number;
+  assetCount: number;
+  durationMs: number;
+  outputDirectory: string;
+  warnings: BuildDiagnosticPayload[];
+  errors: BuildDiagnosticPayload[];
+  hasPreviousBuild: boolean;
+  finishedAt: string;
+}
+
+export interface BuildReportPayload extends BuildResultPayload {
+  state:
+    | "not_built"
+    | "building"
+    | "completed"
+    | "completed_with_warnings"
+    | "failed";
+}

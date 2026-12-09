@@ -4,9 +4,15 @@ interface PaginationProps {
   previous: ViewerLink | null;
   next: ViewerLink | null;
   onNavigate: (href: string) => void;
+  allowNativeNavigation?: boolean;
 }
 
-export function Pagination({ previous, next, onNavigate }: PaginationProps) {
+export function Pagination({
+  previous,
+  next,
+  onNavigate,
+  allowNativeNavigation = false,
+}: PaginationProps) {
   if (previous === null && next === null) {
     return null;
   }
@@ -19,6 +25,9 @@ export function Pagination({ previous, next, onNavigate }: PaginationProps) {
           href={previous.href}
           rel="prev"
           onClick={(event) => {
+            if (allowNativeNavigation) {
+              return;
+            }
             event.preventDefault();
             onNavigate(previous.href);
           }}
@@ -36,6 +45,9 @@ export function Pagination({ previous, next, onNavigate }: PaginationProps) {
           href={next.href}
           rel="next"
           onClick={(event) => {
+            if (allowNativeNavigation) {
+              return;
+            }
             event.preventDefault();
             onNavigate(next.href);
           }}

@@ -109,46 +109,46 @@ function ThemeMenu({ theme, resolvedTheme, onThemeChange }: ThemeMenuProps) {
         aria-label="Color theme"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
+        aria-controls={menuId}
         onClick={() => {
           setOpen((current) => !current);
         }}
       >
         {resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />}
       </button>
-      {open ? (
-        <ul
-          id={menuId}
-          className="viewer-theme-dropdown"
-          role="menu"
-          aria-label="Color theme"
-        >
-          {options.map((option) => {
-            const selected = option.value === theme;
-            return (
-              <li key={option.value} role="none">
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  className={`viewer-theme-option${selected ? " is-active" : ""}`}
-                  aria-checked={selected}
-                  onClick={() => {
-                    onThemeChange(option.value);
-                    setOpen(false);
-                  }}
-                >
-                  <span>{option.label}</span>
-                  {selected ? (
-                    <span className="viewer-theme-check" aria-hidden="true">
-                      ✓
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+      <ul
+        id={menuId}
+        className="viewer-theme-dropdown"
+        role="menu"
+        aria-label="Color theme"
+        hidden={!open}
+      >
+        {options.map((option) => {
+          const selected = option.value === theme;
+          return (
+            <li key={option.value} role="none">
+              <button
+                type="button"
+                role="menuitemradio"
+                className={`viewer-theme-option${selected ? " is-active" : ""}`}
+                aria-checked={selected}
+                data-theme-value={option.value}
+                onClick={() => {
+                  onThemeChange(option.value);
+                  setOpen(false);
+                }}
+              >
+                <span>{option.label}</span>
+                {selected ? (
+                  <span className="viewer-theme-check" aria-hidden="true">
+                    ✓
+                  </span>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

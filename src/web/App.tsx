@@ -13,6 +13,7 @@ import {
 import {
   ApiError,
   assetFileUrl,
+  buildPreviewUrl,
   createDocument,
   createProject,
   deleteAsset,
@@ -28,8 +29,11 @@ import {
   patchProject,
   previewDelete,
   saveDocument,
+  startProjectBuild,
   uploadAsset,
+  type BuildResultPayload,
 } from "./client/api";
+import { BuildDialog, type BuildDialogPhase } from "./components/BuildDialog";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
 import { ProjectSettingsPanel } from "./components/ProjectSettingsPanel";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
@@ -164,6 +168,12 @@ export function App() {
     pageId?: string;
   } | null>(null);
   const [viewDocsPromptOpen, setViewDocsPromptOpen] = useState(false);
+  const [buildPromptOpen, setBuildPromptOpen] = useState(false);
+  const [buildDialogOpen, setBuildDialogOpen] = useState(false);
+  const [buildPhase, setBuildPhase] = useState<BuildDialogPhase>("ready");
+  const [buildResult, setBuildResult] = useState<BuildResultPayload | null>(
+    null,
+  );
 
   const hasUnsavedChanges =
     selectedDocument !== null && draftContent !== selectedDocument.content;
@@ -846,6 +856,101 @@ export function App() {
     if (href !== null) {
       openViewerTab(href);
     }
+  }
+
+  function requestBuildDocumentation(): void {
+    if (projectId === null) {
+      return;
+    }
+    if (hasUnsavedChangesRef.current) {
+      setBuildPromptOpen(true);
+      return;
+    }
+    openBuildDialog();
+  }
+
+  function openBuildDialog(): void {
+    setBuildDialogOpen(true);
+    setBuildPhase("ready");
+    setBuildResult(null);
+  }
+
+  async function confirmBuildDocumentation(
+    decision: "save" | "saved" | "cancel",
+  ): Promise<void> {
+    if (decision === "cancel") {
+      setBuildPromptOpen(false);
+      return;
+    }
+
+    if (decision === "save") {
+      const saved = await handleSave();
+      if (!saved) {
+        return;
+      }
+    }
+
+    setBuildPromptOpen(false);
+    openBuildDialog();
+  }
+
+  async function runProjectBuild(): Promise<void> {
+    if (projectId === null || buildPhase === "building") {
+      return;
+    }
+
+    setBuildPhase("building");
+    setStatusMessage("Building documentation...");
+
+    try {
+      const result = await startProjectBuild(projectId);
+      setBuildResult(result);
+      if (result.status === "failed") {
+        setBuildPhase("failed");
+        setStatusMessage("Build failed.");
+        return;
+      }
+      setBuildPhase(
+        result.status === "completed_with_warnings"
+          ? "completed_with_warnings"
+          : "completed",
+      );
+      setStatusMessage(
+        result.status === "completed_with_warnings"
+          ? "Build completed with warnings."
+          : "Build completed successfully.",
+      );
+    } catch (error) {
+      const failed: BuildResultPayload = {
+        projectSlug: projectId,
+        projectTitle: project?.title ?? projectId,
+        status: "failed",
+        pageCount: 0,
+        assetCount: 0,
+        durationMs: 0,
+        outputDirectory: `data/builds/${projectId}/`,
+        warnings: [],
+        errors: [
+          {
+            severity: "error",
+            code: error instanceof ApiError ? error.code : "BUILD_WRITE_FAILED",
+            message: getErrorMessage(error),
+          },
+        ],
+        hasPreviousBuild: buildResult?.hasPreviousBuild ?? false,
+        finishedAt: new Date().toISOString(),
+      };
+      setBuildResult(failed);
+      setBuildPhase("failed");
+      setStatusMessage(getErrorMessage(error));
+    }
+  }
+
+  function openBuildPreview(): void {
+    if (projectId === null) {
+      return;
+    }
+    openViewerTab(buildPreviewUrl(projectId));
   }
 
   async function handleSave(): Promise<boolean> {
@@ -1576,9 +1681,7 @@ export function App() {
           </section>
 
           <div className="sidebar-footer">
-            <span>
-              {projectLoading ? "Loading..." : "Powered by Lorendoc"}
-            </span>
+            <span>{projectLoading ? "Loading..." : "Powered by Lorendoc"}</span>
             <label className="range-control compact-range">
               Width
               <input
@@ -1623,6 +1726,16 @@ export function App() {
                 }}
               >
                 View documentation
+              </button>
+              <button
+                type="button"
+                className="primary-button build-header-button"
+                disabled={projectId === null}
+                onClick={() => {
+                  requestBuildDocumentation();
+                }}
+              >
+                Build
               </button>
             </div>
           </header>
@@ -1992,6 +2105,58 @@ export function App() {
           </section>
         </div>
       ) : null}
+
+      {buildPromptOpen ? (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="dialog-card" role="dialog" aria-modal="true">
+            <h2>Unsaved changes</h2>
+            <p>
+              Static Builder compiles the saved project state. Save before
+              building, or continue with the last saved documents.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void confirmBuildDocumentation("save")}
+              >
+                Save and build
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmBuildDocumentation("saved")}
+              >
+                Build saved version
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmBuildDocumentation("cancel")}
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      <BuildDialog
+        open={buildDialogOpen}
+        projectTitle={project?.title ?? "Project"}
+        outputDirectory={
+          projectId === null ? "data/builds/" : `data/builds/${projectId}/`
+        }
+        phase={buildPhase}
+        result={buildResult}
+        onClose={() => {
+          if (buildPhase !== "building") {
+            setBuildDialogOpen(false);
+          }
+        }}
+        onBuild={() => {
+          void runProjectBuild();
+        }}
+        onPreviewBuild={openBuildPreview}
+      />
 
       <CreateProjectDialog
         open={createDialogOpen}

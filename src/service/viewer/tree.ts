@@ -3,6 +3,8 @@ import { flattenPages } from "../navigation/layout.js";
 import type { ViewerLink, ViewerNavigationItem } from "./types.js";
 import { pageHref } from "./urls.js";
 
+export type PageHrefBuilder = (pageId: string, fragment?: string) => string;
+
 export interface FlatViewerPage {
   page: Page;
   slugPath: string[];
@@ -64,12 +66,14 @@ export function buildViewerNavigation(
   projectSlug: string,
   pages: Page[],
   rootPages: Page[] = pages,
+  hrefForPage: PageHrefBuilder = (pageId, fragment = "") =>
+    pageHref(projectSlug, rootPages, pageId, fragment),
 ): ViewerNavigationItem[] {
   return pages.map((page) => {
     const item: ViewerNavigationItem = {
       id: page.id,
       title: page.title,
-      href: pageHref(projectSlug, rootPages, page.id),
+      href: hrefForPage(page.id),
     };
 
     if (page.children !== undefined && page.children.length > 0) {
@@ -77,6 +81,7 @@ export function buildViewerNavigation(
         projectSlug,
         page.children,
         rootPages,
+        hrefForPage,
       );
     }
 
@@ -89,11 +94,13 @@ export function buildBreadcrumbs(
   rootPages: Page[],
   page: Page,
   ancestors: Page[],
+  hrefForPage: PageHrefBuilder = (pageId, fragment = "") =>
+    pageHref(projectSlug, rootPages, pageId, fragment),
 ): ViewerLink[] {
   const chain = [...ancestors, page];
   return chain.map((entry) => ({
     title: entry.title,
-    href: pageHref(projectSlug, rootPages, entry.id),
+    href: hrefForPage(entry.id),
   }));
 }
 
@@ -101,6 +108,8 @@ export function buildPreviousNext(
   projectSlug: string,
   rootPages: Page[],
   pageId: string,
+  hrefForPage: PageHrefBuilder = (id, fragment = "") =>
+    pageHref(projectSlug, rootPages, id, fragment),
 ): { previous: ViewerLink | null; next: ViewerLink | null } {
   const ordered = walkPagesPreorder(rootPages);
   const index = ordered.findIndex((entry) => entry.page.id === pageId);
@@ -117,14 +126,14 @@ export function buildPreviousNext(
         ? null
         : {
             title: previousEntry.page.title,
-            href: pageHref(projectSlug, rootPages, previousEntry.page.id),
+            href: hrefForPage(previousEntry.page.id),
           },
     next:
       nextEntry === undefined
         ? null
         : {
             title: nextEntry.page.title,
-            href: pageHref(projectSlug, rootPages, nextEntry.page.id),
+            href: hrefForPage(nextEntry.page.id),
           },
   };
 }

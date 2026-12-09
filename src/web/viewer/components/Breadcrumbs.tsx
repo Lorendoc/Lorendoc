@@ -3,9 +3,14 @@ import type { ViewerLink } from "../types";
 interface BreadcrumbsProps {
   items: ViewerLink[];
   onNavigate: (href: string) => void;
+  allowNativeNavigation?: boolean;
 }
 
-export function Breadcrumbs({ items, onNavigate }: BreadcrumbsProps) {
+export function Breadcrumbs({
+  items,
+  onNavigate,
+  allowNativeNavigation = false,
+}: BreadcrumbsProps) {
   if (items.length === 0) {
     return null;
   }
@@ -23,6 +28,9 @@ export function Breadcrumbs({ items, onNavigate }: BreadcrumbsProps) {
                 <a
                   href={item.href}
                   onClick={(event) => {
+                    if (allowNativeNavigation) {
+                      return;
+                    }
                     event.preventDefault();
                     onNavigate(item.href);
                   }}

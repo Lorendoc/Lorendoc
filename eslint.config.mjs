@@ -14,6 +14,7 @@ export default tseslint.config(
   {
     ignores: [
       "**/dist/**",
+      "**/data/**",
       "**/coverage/**",
       "**/node_modules/**",
       "**/scripts/**",

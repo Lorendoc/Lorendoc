@@ -291,4 +291,36 @@ describe("markdown engine", () => {
     expect(result.html).toContain('<img src="" alt="Dash">');
     expect(result.diagnostics[0]?.code).toBe(DIAGNOSTIC_CODES.MISSING_ASSET);
   });
+
+  it("applies Obsidian-style image size suffixes from alt text", async () => {
+    const result = await compileMarkdown(
+      [
+        "![Wide|200](../assets/images/dashboard.png)",
+        "",
+        "![Box|200x100](../assets/images/dashboard.png)",
+        "",
+        "![Tall|0x200](../assets/images/dashboard.png)",
+        "",
+        "![Also tall|x150](../assets/images/dashboard.png)",
+        "",
+        "![Plain](../assets/images/dashboard.png)",
+        "",
+        "![Not a size|abc](../assets/images/dashboard.png)",
+      ].join("\n"),
+      { context: context() },
+    );
+
+    expect(result.html).toContain('alt="Wide"');
+    expect(result.html).toContain('width="200"');
+    expect(result.html).toMatch(
+      /alt="Box"[^>]*width="200"[^>]*height="100"|alt="Box"[^>]*height="100"[^>]*width="200"/u,
+    );
+    expect(result.html).toContain('alt="Tall"');
+    expect(result.html).toContain('height="200"');
+    expect(result.html).not.toMatch(/alt="Tall"[^>]*width=/u);
+    expect(result.html).toContain('alt="Also tall"');
+    expect(result.html).toContain('height="150"');
+    expect(result.html).toContain('alt="Plain"');
+    expect(result.html).toContain('alt="Not a size|abc"');
+  });
 });

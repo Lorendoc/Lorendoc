@@ -8,6 +8,8 @@ interface NavigationProps {
   expandedIds: Set<string>;
   onToggle: (pageId: string) => void;
   onNavigate: (href: string) => void;
+  /** When true, click handlers do not call preventDefault so plain links work. */
+  allowNativeNavigation?: boolean;
 }
 
 export function Navigation({
@@ -16,6 +18,7 @@ export function Navigation({
   expandedIds,
   onToggle,
   onNavigate,
+  allowNativeNavigation = false,
 }: NavigationProps) {
   return (
     <nav
@@ -37,6 +40,7 @@ export function Navigation({
                 expandedIds={expandedIds}
                 onToggle={onToggle}
                 onNavigate={onNavigate}
+                allowNativeNavigation={allowNativeNavigation}
               />
             ))}
           </ul>
@@ -54,6 +58,7 @@ interface NavigationNodeProps {
   expandedIds: Set<string>;
   onToggle: (pageId: string) => void;
   onNavigate: (href: string) => void;
+  allowNativeNavigation: boolean;
 }
 
 function NavigationNode({
@@ -63,6 +68,7 @@ function NavigationNode({
   expandedIds,
   onToggle,
   onNavigate,
+  allowNativeNavigation,
 }: NavigationNodeProps) {
   const hasChildren = item.children !== undefined && item.children.length > 0;
   const expanded = hasChildren && expandedIds.has(item.id);
@@ -110,6 +116,9 @@ function NavigationNode({
           className="viewer-nav-link"
           aria-current={isActive ? "page" : undefined}
           onClick={(event) => {
+            if (allowNativeNavigation) {
+              return;
+            }
             event.preventDefault();
             onNavigate(item.href);
           }}
@@ -118,8 +127,13 @@ function NavigationNode({
           {item.title}
         </a>
       </div>
-      {hasChildren && expanded ? (
-        <ul className="viewer-nav-list" role="list">
+      {hasChildren ? (
+        <ul
+          className="viewer-nav-list"
+          role="list"
+          hidden={!expanded}
+          data-nav-children={item.id}
+        >
           {item.children?.map((child) => (
             <NavigationNode
               key={child.id}
@@ -129,6 +143,7 @@ function NavigationNode({
               expandedIds={expandedIds}
               onToggle={onToggle}
               onNavigate={onNavigate}
+              allowNativeNavigation={allowNativeNavigation}
             />
           ))}
         </ul>

@@ -8,11 +8,12 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "concurrently --kill-others-on-fail --names server,web \"cross-env NODE_ENV=development tsx watch --clear-screen=false src/service/server.ts\" \"vite\"",
-    "dev:server": "cross-env NODE_ENV=development tsx watch --clear-screen=false src/service/server.ts",
+    "dev": "npm run build:viewer-assets && concurrently --kill-others-on-fail --names server,web \"cross-env NODE_ENV=development tsx watch --clear-screen=false src/service/server.ts\" \"vite\"",
+    "dev:server": "npm run build:viewer-assets && cross-env NODE_ENV=development tsx watch --clear-screen=false src/service/server.ts",
     "dev:web": "vite",
     "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\"",
-    "build": "npm run clean && npm run build:server && npm run build:web",
+    "build": "npm run clean && npm run build:viewer-assets && npm run build:server && npm run build:web",
+    "build:viewer-assets": "vite build --config vite.viewer-static.config.ts && vite build --config vite.viewer-renderer.config.ts && node scripts/copy-viewer-css.mjs",
     "build:server": "tsc -p tsconfig.server-build.json",
     "build:web": "vite build",
     "start": "cross-env NODE_ENV=production node dist/server.js",

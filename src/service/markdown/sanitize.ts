@@ -43,6 +43,11 @@ export function createSanitizeSchema(): Schema {
     ["dataFootnotes"],
   ];
   attributes.sup = [...(attributes.sup ?? []), ["className"]];
+  attributes.img = [
+    ...(attributes.img ?? []),
+    ["width", /^\d+$/u],
+    ["height", /^\d+$/u],
+  ];
 
   return {
     ...defaultSchema,

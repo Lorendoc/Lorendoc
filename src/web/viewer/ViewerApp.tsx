@@ -552,8 +552,7 @@ function scrollToHeading(
 
   const rootRect = scrollRoot.getBoundingClientRect();
   const elementRect = element.getBoundingClientRect();
-  const nextTop =
-    elementRect.top - rootRect.top + scrollRoot.scrollTop - 16;
+  const nextTop = elementRect.top - rootRect.top + scrollRoot.scrollTop - 16;
   scrollRoot.scrollTo({
     top: Math.max(0, nextTop),
     behavior: prefersReducedMotion() ? "auto" : "smooth",

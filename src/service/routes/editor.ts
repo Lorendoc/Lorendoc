@@ -4,6 +4,8 @@ import fastifyMultipart from "@fastify/multipart";
 import type { FastifyInstance } from "fastify";
 
 import { AssetService } from "../assets/service.js";
+import { BuilderService } from "../builder/index.js";
+import { registerBuilderRoutes } from "../builder/routes.js";
 import { PreviewService } from "../documents/preview.js";
 import { DocumentService } from "../documents/service.js";
 import { NavigationService } from "../navigation/service.js";
@@ -44,8 +46,18 @@ export async function registerEditorRoutes(
   const assetService = new AssetService(projectStore, documentService, app.log);
   const previewService = new PreviewService(projectStore, app.log);
   const viewerService = new ViewerService(projectStore, app.log);
+  const builderService = new BuilderService(
+    projectStore,
+    options.dataRoot,
+    app.log,
+  );
 
   await projectStore.initialize();
+  registerBuilderRoutes(app, {
+    dataRoot: options.dataRoot,
+    projects: projectStore,
+    builder: builderService,
+  });
 
   await app.register(fastifyMultipart, {
     limits: {

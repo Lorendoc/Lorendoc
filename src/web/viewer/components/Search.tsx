@@ -1,11 +1,8 @@
 import type { KeyboardEvent } from "react";
 
-export interface SearchResultItem {
-  key: string;
-  title: string;
-  breadcrumbs: string;
-  href: string;
-}
+import type { SearchResultItem } from "../searchModel";
+
+export type { SearchResultItem };
 
 interface SearchProps {
   open: boolean;

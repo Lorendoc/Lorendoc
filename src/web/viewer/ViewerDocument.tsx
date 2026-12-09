@@ -36,6 +36,9 @@ export interface ViewerDocumentProps {
   onToggleExpanded: (pageId: string) => void;
   onNavigate: (href: string) => void;
   onOutlineNavigate: (headingId: string) => void;
+  allowNativeNavigation?: boolean;
+  includeSearchShell?: boolean;
+  pageDepth?: number;
 }
 
 export function ViewerDocument({
@@ -63,6 +66,9 @@ export function ViewerDocument({
   onToggleExpanded,
   onNavigate,
   onOutlineNavigate,
+  allowNativeNavigation = false,
+  includeSearchShell = false,
+  pageDepth = 0,
 }: ViewerDocumentProps) {
   const outlineHeadings = headings.filter(
     (heading) => heading.level >= 2 && heading.level <= 4,
@@ -73,6 +79,7 @@ export function ViewerDocument({
     <div
       className={`viewer${navOpen ? " nav-open" : ""}${outlineOpen ? " outline-open" : ""}${hasOutline ? " has-outline" : ""}`}
       data-theme={resolvedTheme}
+      data-page-depth={String(pageDepth)}
     >
       <a className="viewer-skip-link" href="#viewer-article">
         Skip to content
@@ -91,6 +98,7 @@ export function ViewerDocument({
           expandedIds={expandedIds}
           onToggle={onToggleExpanded}
           onNavigate={onNavigate}
+          allowNativeNavigation={allowNativeNavigation}
         />
       </aside>
 
@@ -130,7 +138,10 @@ export function ViewerDocument({
                 previous={previous}
                 next={next}
                 onNavigate={onNavigate}
-                {...(articleRef === undefined ? {} : { contentRef: articleRef })}
+                allowNativeNavigation={allowNativeNavigation}
+                {...(articleRef === undefined
+                  ? {}
+                  : { contentRef: articleRef })}
               />
             )}
             {hasOutline ? (
@@ -154,6 +165,56 @@ export function ViewerDocument({
             </div>
           ) : null}
         </div>
+      </div>
+
+      {includeSearchShell ? (
+        <StaticSearchShell resolvedTheme={resolvedTheme} />
+      ) : null}
+      <noscript>
+        <style>{`.viewer-nav-list[hidden]{display:block!important;}`}</style>
+      </noscript>
+    </div>
+  );
+}
+
+function StaticSearchShell({
+  resolvedTheme,
+}: {
+  resolvedTheme: "light" | "dark";
+}) {
+  return (
+    <div
+      className="viewer-search-overlay"
+      data-theme={resolvedTheme}
+      data-static-search="true"
+      hidden
+      role="presentation"
+    >
+      <button
+        type="button"
+        className="viewer-search-backdrop"
+        aria-label="Close search"
+      />
+      <div
+        className="viewer-search-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search documentation"
+      >
+        <input
+          className="viewer-search-input"
+          type="search"
+          placeholder="Search pages and headings..."
+          aria-autocomplete="list"
+          aria-controls="viewer-search-results"
+        />
+        <ul
+          id="viewer-search-results"
+          className="viewer-search-results"
+          role="listbox"
+        >
+          <li className="viewer-search-empty">Type to search this project</li>
+        </ul>
       </div>
     </div>
   );

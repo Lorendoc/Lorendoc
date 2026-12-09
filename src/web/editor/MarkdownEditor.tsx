@@ -6,6 +6,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import {
+  drawSelection,
   EditorView,
   keymap,
   lineNumbers,
@@ -66,6 +67,7 @@ const theme = EditorView.theme({
   },
   ".cm-content": {
     padding: "0 1rem",
+    caretColor: "var(--color-text)",
   },
   ".cm-focused": {
     outline: "none",
@@ -247,6 +249,7 @@ export const MarkdownEditor = forwardRef<
 
     const extensions: Extension[] = [
       lineNumbers(),
+      drawSelection(),
       history(),
       markdown(),
       search(),

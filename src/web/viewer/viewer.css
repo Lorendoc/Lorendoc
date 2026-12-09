@@ -1,3 +1,17 @@
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body:has(> .viewer) {
+  background: #12141a;
+}
+
+html[data-theme="light"] body:has(> .viewer) {
+  background: #f4f5f8;
+}
+
 .viewer {
   --viewer-header-height: 56px;
   --viewer-nav-width: 260px;
@@ -31,7 +45,8 @@
     sans-serif;
 }
 
-.viewer[data-theme="light"] {
+.viewer[data-theme="light"],
+html[data-theme="light"] .viewer {
   --viewer-bg: #f4f5f8;
   --viewer-surface: #ffffff;
   --viewer-text: #18202c;
@@ -199,6 +214,10 @@
   background: var(--viewer-surface);
   box-shadow: 0 12px 28px rgb(0 0 0 / 28%);
   list-style: none;
+}
+
+.viewer-theme-dropdown[hidden] {
+  display: none;
 }
 
 .viewer-theme-option {
@@ -461,8 +480,11 @@
 
 .viewer-article-body img {
   max-width: 100%;
-  height: auto;
   border-radius: 0.5rem;
+}
+
+.viewer-article-body img:not([height]) {
+  height: auto;
 }
 
 .viewer-article-body ul,
@@ -535,20 +557,26 @@
 }
 
 .viewer[data-theme="dark"] .viewer-article-body pre,
-.viewer[data-theme="dark"] .viewer-article-body .shiki span {
+.viewer[data-theme="dark"] .viewer-article-body .shiki span,
+html[data-theme="dark"] .viewer-article-body pre,
+html[data-theme="dark"] .viewer-article-body .shiki span {
   color: var(--shiki-dark, var(--viewer-text));
 }
 
-.viewer[data-theme="dark"] .viewer-article-body pre {
+.viewer[data-theme="dark"] .viewer-article-body pre,
+html[data-theme="dark"] .viewer-article-body pre {
   background-color: var(--shiki-dark-bg, var(--viewer-code-bg));
 }
 
 .viewer[data-theme="light"] .viewer-article-body pre,
-.viewer[data-theme="light"] .viewer-article-body .shiki span {
+.viewer[data-theme="light"] .viewer-article-body .shiki span,
+html[data-theme="light"] .viewer-article-body pre,
+html[data-theme="light"] .viewer-article-body .shiki span {
   color: var(--shiki-light, var(--viewer-text));
 }
 
-.viewer[data-theme="light"] .viewer-article-body pre {
+.viewer[data-theme="light"] .viewer-article-body pre,
+html[data-theme="light"] .viewer-article-body pre {
   background-color: var(--shiki-light-bg, var(--viewer-code-bg));
 }
 
@@ -732,6 +760,10 @@
   padding: 12vh 1rem 1rem;
   color: var(--viewer-text);
   color-scheme: dark;
+}
+
+.viewer-search-overlay[hidden] {
+  display: none;
 }
 
 .viewer-search-overlay[data-theme="light"] {

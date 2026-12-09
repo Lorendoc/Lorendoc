@@ -6,6 +6,7 @@ around Markdown content.
 - Phase 1 provides a working multi-project editor.
 - Phase 2 adds a shared server Markdown Engine for Live Preview.
 - Phase 3 adds a Documentation Viewer for reading saved project docs.
+- Phase 4 compiles each project into a standalone static documentation site.
 
 ## Requirements
 
@@ -24,8 +25,8 @@ npm run dev
 ```
 
 Open the editor at `http://127.0.0.1:5173`. Vite serves the UI there and proxies
-`/api/v1` to Fastify on `http://127.0.0.1:3000`. Browser visits to `:3000`
-redirect to Vite; API routes stay on `:3000`.
+`/api/v1` and `/preview-build` to Fastify on `http://127.0.0.1:3000`. Browser
+visits to `:3000` redirect to Vite; API routes stay on `:3000`.
 
 Documentation Viewer URLs:
 
@@ -34,7 +35,14 @@ http://127.0.0.1:5173/view/<project-slug>
 http://127.0.0.1:5173/view/<project-slug>/<page-slug-path>
 ```
 
-`npm run dev:server` starts only the API. Use `npm run dev` for the full UI.
+Static build preview URLs:
+
+```text
+http://127.0.0.1:5173/preview-build/<project-slug>/
+```
+
+`npm run dev:server` starts only the API after building viewer static assets.
+Use `npm run dev` for the full UI.
 
 Configuration is documented in `.env.example`; environment files are not loaded
 by the backend automatically — export variables in the shell or process manager.
@@ -70,6 +78,10 @@ content/*.md
 assets/images/
 ```
 
+Compiled static sites are written to `DATA_DIR/builds/{projectSlug}/` using
+Clean URLs (`.../page/index.html`). Build reports are stored outside the public
+site tree under `DATA_DIR/build-reports/`.
+
 Projects are identified by unique slug. Page nesting is stored in
 `navigation.json`; Markdown files remain flat and readable.
 
@@ -95,15 +107,18 @@ Do not run conversion against real user data without an explicit backup review.
 - Documentation Viewer with navigation, outline, scrollspy, breadcrumbs,
   previous/next, search, and light/dark/system themes
 - View documentation action from the editor (saved content)
+- Static Builder with Clean URLs, portable subdirectory hosting, autonomous
+  search index, and Build / Preview build actions in the editor
 - Development `pino-pretty` logs and production JSON logs
 
 ## Known limitations
 
 - No authentication; suitable only for trusted local or controlled environments
-- No Git history, Static Builder, publishing, or WYSIWYG editor yet
+- No Git history, remote publishing, or WYSIWYG editor yet
 - Viewer Website Preview shows saved files only; unsaved editor drafts are not
   live-synced into an open Viewer tab
-- Viewer URLs are preview routes, not the final published site URL scheme
+- Static Builder compiles saved project state only
+- Home page selection and public redirect maps are not configurable yet
 
 ## Commands
 
@@ -113,10 +128,13 @@ Do not run conversion against real user data without an explicit backup review.
 - `npm run lint` / `npm run typecheck` / `npm test`
 - `npm run format` / `npm run format:check`
 - `npm run migrate:storage` — one-shot experimental layout convert
+- `LORENDOC_BUILD_PERF=1 npm test -- tests/server/builder.test.ts` — optional
+  larger builder timing samples
 
 ## Specs
 
-Technical notes live in `notes/`, starting with `notes/VIEWER.md`.
+Technical notes live in `notes/`, starting with `notes/BUILD.md` and
+`notes/VIEWER.md`.
 
 ## License
 

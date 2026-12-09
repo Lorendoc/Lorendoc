@@ -9,6 +9,7 @@ import { unified } from "unified";
 
 import { applyHeadingAnchors, phrasingToPlainText } from "./headings.js";
 import { applySyntaxHighlighting } from "./highlight.js";
+import { applyImageSizes } from "./images.js";
 import { resolveReferences } from "./references.js";
 import { createSanitizeSchema, neutralizeRawHtml } from "./sanitize.js";
 import {
@@ -52,6 +53,7 @@ export async function compileMarkdown(
     .parse(source);
 
   neutralizeRawHtml(mdast, diagnostics);
+  applyImageSizes(mdast);
   const { headings } = applyHeadingAnchors(mdast, diagnostics);
   const { links, assets } = await resolveReferences(
     mdast,

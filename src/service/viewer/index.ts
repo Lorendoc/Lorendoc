@@ -9,6 +9,7 @@ export {
   firstPage,
   walkPagesPreorder,
 } from "./tree.js";
+export type { PageHrefBuilder } from "./tree.js";
 export type {
   ViewerArticle,
   ViewerEmptyData,
