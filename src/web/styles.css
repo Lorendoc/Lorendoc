@@ -174,15 +174,37 @@ input {
 }
 
 .app-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   flex-shrink: 0;
   align-items: center;
-  justify-content: flex-end;
-  gap: 1rem;
+  column-gap: 12px;
   min-height: 3.25rem;
-  padding: 0.7rem 1rem;
+  padding: 0.7rem 16px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+
+.app-header-start,
+.app-header-center,
+.app-header-end {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.app-header-start {
+  justify-self: start;
+  gap: 0.65rem;
+}
+
+.app-header-center {
+  justify-self: center;
+  gap: 0.75rem;
+}
+
+.app-header-end {
+  justify-self: end;
 }
 
 .header-brand,
@@ -640,16 +662,6 @@ input {
   border-right: 1px solid var(--color-border);
   background: var(--color-surface);
   overflow: hidden;
-}
-
-.sidebar-brand {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 0.65rem;
-  min-height: 3.25rem;
-  padding: 0.7rem 0.85rem;
-  border-bottom: 1px solid var(--color-border);
 }
 
 .sidebar-section {
@@ -1363,35 +1375,39 @@ input {
   box-shadow: var(--shadow-soft);
 }
 
-.build-dialog {
-  width: min(100%, 32rem);
+.build-export-workspace {
+  height: 100%;
+  overflow: auto;
+  padding: 1.5rem 1.25rem 2rem;
 }
 
-.build-dialog-header {
+.build-export-workspace-inner {
+  width: min(100%, 960px);
+  margin: 0 auto;
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.build-export-workspace-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
 }
 
-.build-dialog-header h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
+.build-export-workspace-header h2 {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.35rem;
 }
 
-.build-dialog-subtitle {
+.build-export-workspace-subtitle {
   margin: 0.35rem 0 0;
   color: var(--color-muted);
 }
 
-.build-dialog-close {
-  min-width: 2rem;
-  padding: 0.2rem 0.55rem;
-  font-size: 1.2rem;
-  line-height: 1;
+.build-export-back {
+  flex-shrink: 0;
 }
 
 .build-dialog-meta {
@@ -1416,6 +1432,9 @@ input {
 }
 
 .build-dialog-output {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0 0 0.85rem;
 }
 
@@ -1427,11 +1446,310 @@ input {
 
 .build-dialog-output code {
   display: block;
+  flex: 1;
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: 0.55rem;
   background: var(--color-bg);
   font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.build-copy-button {
+  flex-shrink: 0;
+  min-width: auto;
+  padding: 0.45rem 0.7rem;
+}
+
+.build-dialog-unsaved {
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgb(210 160 40 / 40%);
+  background: rgb(210 160 40 / 10%);
+  color: var(--color-text);
+  font-size: 0.9rem;
+}
+
+.build-dialog-empty {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 0.85rem;
+  color: var(--color-muted);
+}
+
+.build-dialog-empty strong {
+  display: block;
+  color: var(--color-text);
+  margin-bottom: 0.25rem;
+}
+
+.build-dialog-card {
+  margin: 0 0 1rem;
+  padding: 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.85rem;
+  background: var(--color-bg);
+}
+
+.build-dialog-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.build-dialog-card-header h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.build-freshness-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.build-freshness-badge.is-current {
+  color: rgb(72 180 96);
+  background: rgb(46 160 67 / 15%);
+}
+
+.build-freshness-badge.is-outdated {
+  color: rgb(220 150 40);
+  background: rgb(210 160 40 / 15%);
+}
+
+.build-freshness-badge.is-unknown {
+  color: var(--color-muted);
+  background: rgb(255 255 255 / 6%);
+}
+
+.build-dialog-outdated {
+  display: flex;
+  gap: 0.45rem;
+  margin: 0.55rem 0 0;
+  color: rgb(220 150 40);
+  font-size: 0.9rem;
+}
+
+.build-export-section {
+  margin-top: 0.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.build-export-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.55rem;
+}
+
+.build-export-card,
+.build-export-item,
+.project-export-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-bg);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.build-export-item,
+.project-export-item {
+  margin: 0.55rem 0 0;
+}
+
+.build-export-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.65rem;
+}
+
+.build-export-card .build-export-copy {
+  flex: 0 0 auto;
+}
+
+.build-export-card-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.15rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--color-border);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.build-export-card:hover:not(:disabled) .build-export-card-action {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.build-export-card:hover:not(:disabled),
+.build-export-item:hover:not(:disabled),
+.project-export-item:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.build-export-card:disabled,
+.build-export-item:disabled,
+.project-export-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.folder-export-dialog {
+  width: min(100%, 26rem);
+}
+
+.folder-export-destination {
+  display: block;
+  margin: 0 0 0.85rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.55rem;
+  background: var(--color-bg);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.folder-export-warning {
+  margin: 0 0 1rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgb(210 160 40 / 40%);
+  background: rgb(210 160 40 / 10%);
+  color: var(--color-text);
+  font-size: 0.9rem;
+}
+
+.build-export-icon {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 0.5rem;
+  background: rgb(124 92 255 / 15%);
+  color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.build-export-copy {
+  display: grid;
+  gap: 0.15rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.build-export-copy strong {
+  font-size: 0.95rem;
+}
+
+.build-export-copy span {
+  color: var(--color-muted);
+  font-size: 0.82rem;
+}
+
+.project-settings-data {
+  margin: 1.4rem 0;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.project-settings-data h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.import-dialog {
+  width: min(100%, 28rem);
+}
+
+.import-dropzone {
+  display: grid;
+  gap: 0.55rem;
+  justify-items: center;
+  width: 100%;
+  margin: 0.75rem 0 1rem;
+  padding: 1.6rem 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 0.9rem;
+  background: var(--color-bg);
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.import-dropzone.is-dragover,
+.import-dropzone:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+}
+
+.import-dropzone-action {
+  display: inline-flex;
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+
+.import-preview-file {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(46 160 67 / 45%);
+  background: rgb(46 160 67 / 10%);
+}
+
+.import-preview-file p {
+  margin: 0.2rem 0 0;
+}
+
+.import-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 0.85rem 0 1rem;
+}
+
+.import-stats div {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.7rem;
+  border-radius: 0.55rem;
+  background: var(--color-bg);
+  text-align: center;
+}
+
+.import-stats span {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: center;
 }
 
 .build-dialog-tip {
@@ -1471,7 +1789,7 @@ input {
 
 .build-dialog-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.55rem;
   margin: 0.75rem 0;
 }
@@ -1492,6 +1810,16 @@ input {
 
 .build-dialog-ok {
   color: rgb(72 180 96) !important;
+}
+
+.build-diagnostic-list {
+  margin-top: 0.55rem;
+}
+
+.build-diagnostic-list summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .build-diagnostic-list ul {
@@ -1528,6 +1856,31 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-height: 2.15rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.65rem;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.build-header-button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.build-header-button.is-active,
+.build-header-button.is-active:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.build-header-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .build-spinner {
@@ -1546,11 +1899,39 @@ input {
   }
 }
 
-@media (max-width: 72rem) {
+@media (max-width: 56rem) {
   .app-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "start end"
+      "center center";
+    row-gap: 0.55rem;
+  }
+
+  .app-header-start {
+    grid-area: start;
+  }
+
+  .app-header-center {
+    grid-area: center;
+    justify-self: stretch;
     flex-wrap: wrap;
   }
 
+  .app-header-end {
+    grid-area: end;
+  }
+
+  .build-export-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .build-dialog-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 72rem) {
   .header-actions {
     flex-wrap: wrap;
     justify-content: flex-start;

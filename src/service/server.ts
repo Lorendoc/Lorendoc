@@ -3,7 +3,11 @@ import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 
 import { buildApp } from "./app.js";
-import { createLoggerOptions, loadConfig } from "./config.js";
+import {
+  createLoggerOptions,
+  loadConfig,
+  resolveExportRoot,
+} from "./config.js";
 import { ProjectStore } from "./projects/store.js";
 
 const shutdownTimeoutMs = 10_000;
@@ -65,23 +69,30 @@ async function start(): Promise<void> {
     const config = loadConfig();
     const logger = createLoggerOptions(config);
 
+    const exportRoot = resolveExportRoot(config.DATA_DIR, config.EXPORT_DIR);
+    const sharedOptions = {
+      logger,
+      dataRoot: config.DATA_DIR,
+      exportRoot,
+      maxAssetBytes: config.MAX_ASSET_BYTES,
+      maxImportBytes: config.MAX_IMPORT_BYTES,
+      maxImportUncompressedBytes: config.MAX_IMPORT_UNCOMPRESSED_BYTES,
+      maxImportFiles: config.MAX_IMPORT_FILES,
+      maxImportFileBytes: config.MAX_IMPORT_FILE_BYTES,
+      importTtlMs: config.IMPORT_TTL_MS,
+    };
+
     app =
       config.NODE_ENV === "production"
         ? buildApp({
-            logger,
+            ...sharedOptions,
             webRoot: productionWebRoot,
-            dataRoot: config.DATA_DIR,
-            maxAssetBytes: config.MAX_ASSET_BYTES,
           })
-        : buildApp({
-            logger,
-            dataRoot: config.DATA_DIR,
-            maxAssetBytes: config.MAX_ASSET_BYTES,
-          });
+        : buildApp(sharedOptions);
 
     registerShutdown(app);
 
-    const projectStore = new ProjectStore(config.DATA_DIR, app.log);
+    const projectStore = new ProjectStore(config.DATA_DIR, app.log, exportRoot);
     await projectStore.initialize();
     const projectCount = await projectStore.countProjects();
 
@@ -89,6 +100,7 @@ async function start(): Promise<void> {
     app.log.info(`Environment: ${config.NODE_ENV}`);
     app.log.info(`Log level: ${config.LOG_LEVEL}`);
     app.log.info(`Data directory: ${config.DATA_DIR}`);
+    app.log.info(`Export directory: ${exportRoot}`);
     app.log.info(`Loaded projects: ${String(projectCount)}`);
 
     await app.listen({

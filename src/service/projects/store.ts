@@ -94,11 +94,27 @@ function normalizeProjectSlug(raw: string): string {
   return slug;
 }
 
+export type ProjectBusyChecker = (projectSlug: string) => boolean;
+
 export class ProjectStore {
+  private exportRoot: string;
+  private busyChecker: ProjectBusyChecker | null = null;
+
   constructor(
     private readonly dataRoot: string,
     private readonly logger: FastifyBaseLogger,
-  ) {}
+    exportRoot?: string,
+  ) {
+    this.exportRoot = exportRoot ?? join(dataRoot, "exports");
+  }
+
+  setExportRoot(exportRoot: string): void {
+    this.exportRoot = exportRoot;
+  }
+
+  setBusyChecker(checker: ProjectBusyChecker | null): void {
+    this.busyChecker = checker;
+  }
 
   async initialize(): Promise<void> {
     await ensureDirectory(join(this.dataRoot, PROJECTS_DIRECTORY));
@@ -106,6 +122,18 @@ export class ProjectStore {
     await ensureDirectory(join(this.dataRoot, "backups"));
     await ensureDirectory(join(this.dataRoot, "builds"));
     await ensureDirectory(join(this.dataRoot, "build-reports"));
+    await ensureDirectory(this.exportRoot);
+  }
+
+  private assertNotBusy(projectSlug: string): void {
+    if (this.busyChecker?.(projectSlug) === true) {
+      throw new AppError(
+        409,
+        "OPERATION_IN_PROGRESS",
+        "A build or export is in progress for this project",
+        { projectSlug },
+      );
+    }
   }
 
   getPaths(projectSlug: string): ProjectPaths {
@@ -274,6 +302,8 @@ export class ProjectStore {
       });
     }
 
+    this.assertNotBusy(currentSlug);
+
     const currentPaths = this.getPaths(currentSlug);
     const nextPaths = this.getPaths(nextSlug);
 
@@ -294,6 +324,14 @@ export class ProjectStore {
       await assertProjectRootInsideProjects(currentPaths);
       const existing = await this.readProject(currentSlug);
       await renamePath(currentPaths.projectRoot, nextPaths.projectRoot);
+
+      const { moveBuildArtifacts } = await import("../builder/report.js");
+      await moveBuildArtifacts({
+        dataRoot: this.dataRoot,
+        fromSlug: currentSlug,
+        toSlug: nextSlug,
+        exportRoot: this.exportRoot,
+      });
 
       const project: ProjectRecord = {
         ...existing,
@@ -318,6 +356,8 @@ export class ProjectStore {
       throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found");
     }
 
+    this.assertNotBusy(slug);
+
     await withProjectLock(slug, async () => {
       if (!(await pathExists(paths.projectMetaPath))) {
         throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found");
@@ -325,6 +365,14 @@ export class ProjectStore {
 
       await assertProjectRootInsideProjects(paths);
       await removeDirectoryIfExists(paths.projectRoot);
+
+      const { removeBuildArtifacts } = await import("../builder/report.js");
+      await removeBuildArtifacts({
+        dataRoot: this.dataRoot,
+        projectSlug: slug,
+        exportRoot: this.exportRoot,
+      });
+
       this.logger.info({ projectSlug: slug }, "Deleted documentation project");
     });
   }

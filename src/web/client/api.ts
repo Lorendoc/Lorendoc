@@ -351,6 +351,61 @@ export function buildPreviewUrl(projectSlug: string, path = ""): string {
   return `${base}${path.replace(/^\//, "")}`;
 }
 
+export function websiteZipUrl(projectSlug: string): string {
+  return `/api/v1/projects/${encodeURIComponent(projectSlug)}/export/website/zip`;
+}
+
+export function projectZipUrl(projectSlug: string): string {
+  return `/api/v1/projects/${encodeURIComponent(projectSlug)}/export/project`;
+}
+
+export function exportWebsiteFolder(
+  projectSlug: string,
+  replace = false,
+): Promise<{ destination: string; replaced: boolean }> {
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectSlug)}/export/website/folder`,
+    {
+      method: "POST",
+      body: JSON.stringify({ replace }),
+    },
+  );
+}
+
+export async function validateProjectImport(
+  file: File,
+): Promise<ImportValidatePayload> {
+  const body = new FormData();
+  body.append("file", file, file.name);
+  const response = await fetch("/api/v1/projects/import/validate", {
+    method: "POST",
+    body,
+  });
+  if (!response.ok) {
+    const payload = (await response
+      .json()
+      .catch(() => ({}))) as ApiErrorPayload;
+    throw new ApiError(
+      response.status,
+      payload.error?.message ?? "Import validation failed",
+      payload.error?.code,
+      payload.error?.details,
+    );
+  }
+  return (await response.json()) as ImportValidatePayload;
+}
+
+export function commitProjectImport(input: {
+  importId: string;
+  title: string;
+  slug: string;
+}): Promise<ProjectRecord> {
+  return requestJson("/api/v1/projects/import", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export interface BuildDiagnosticPayload {
   severity: "error" | "warning";
   code: string;
@@ -360,6 +415,28 @@ export interface BuildDiagnosticPayload {
   sourceFile?: string;
   line?: number;
   column?: number;
+}
+
+export type BuildFreshnessPayload =
+  "not_built" | "up_to_date" | "outdated" | "unknown";
+
+export interface SuccessfulBuildPayload {
+  builtAt: string;
+  durationMs: number;
+  pageCount: number;
+  assetCount: number;
+  sizeBytes: number;
+  warnings: BuildDiagnosticPayload[];
+  sourceHash: string;
+}
+
+export interface BuildAttemptPayload {
+  status: "running" | "success" | "completed_with_warnings" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  durationMs?: number;
+  errors?: BuildDiagnosticPayload[];
+  warnings?: BuildDiagnosticPayload[];
 }
 
 export interface BuildResultPayload {
@@ -374,6 +451,9 @@ export interface BuildResultPayload {
   errors: BuildDiagnosticPayload[];
   hasPreviousBuild: boolean;
   finishedAt: string;
+  sizeBytes?: number;
+  sourceHash?: string;
+  freshness?: BuildFreshnessPayload;
 }
 
 export interface BuildReportPayload extends BuildResultPayload {
@@ -383,4 +463,18 @@ export interface BuildReportPayload extends BuildResultPayload {
     | "completed"
     | "completed_with_warnings"
     | "failed";
+  buildAvailable: boolean;
+  freshness: BuildFreshnessPayload;
+  lastSuccessfulBuild: SuccessfulBuildPayload | null;
+  lastBuildAttempt: BuildAttemptPayload | null;
+}
+
+export interface ImportValidatePayload {
+  importId: string;
+  archiveName: string;
+  projectName: string;
+  suggestedSlug: string;
+  pageCount: number;
+  assetCount: number;
+  valid: true;
 }

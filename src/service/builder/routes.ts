@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ProjectStore } from "../projects/store.js";
 import { AppError, pathExists } from "../storage/fs.js";
 import { BuilderService } from "./builder.js";
-import { buildOutputPath } from "./replace.js";
+import { acquireBuildReadLock, buildOutputPath } from "./replace.js";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -84,6 +84,11 @@ async function serveBuildFile(
     );
   }
 
+  const release = await acquireBuildReadLock(projectSlug);
+  reply.raw.on("close", () => {
+    release();
+  });
+
   const resolvedRoot = resolve(buildRoot);
   const requested = requestPath
     .split("/")
@@ -95,6 +100,7 @@ async function serveBuildFile(
   let candidate = resolve(resolvedRoot, requested);
   const relativePath = relative(resolvedRoot, candidate);
   if (relativePath.startsWith("..") || relativePath.includes("..\\")) {
+    release();
     throw new AppError(400, "INVALID_PATH", "Path escapes the build root");
   }
 
@@ -111,11 +117,19 @@ async function serveBuildFile(
   }
 
   if (!(await pathExists(candidate))) {
+    release();
     throw new AppError(404, "BUILD_FILE_NOT_FOUND", "Build file not found");
   }
 
   const type =
     CONTENT_TYPES[extname(candidate).toLowerCase()] ??
     "application/octet-stream";
-  await reply.type(type).send(createReadStream(candidate));
+  const stream = createReadStream(candidate);
+  stream.on("error", () => {
+    release();
+  });
+  stream.on("close", () => {
+    release();
+  });
+  await reply.type(type).send(stream);
 }

@@ -12,7 +12,13 @@ interface BuildAppOptions {
   logger?: FastifyServerOptions["logger"];
   webRoot?: string;
   dataRoot?: string;
+  exportRoot?: string;
   maxAssetBytes?: number;
+  maxImportBytes?: number;
+  maxImportUncompressedBytes?: number;
+  maxImportFiles?: number;
+  maxImportFileBytes?: number;
+  importTtlMs?: number;
 }
 
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
@@ -44,7 +50,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   void app.register(async (instance) => {
     await registerEditorRoutes(instance, {
       dataRoot: options.dataRoot ?? "data",
+      exportRoot: options.exportRoot,
       maxAssetBytes: options.maxAssetBytes ?? 5 * 1024 * 1024,
+      maxImportBytes: options.maxImportBytes ?? 100 * 1024 * 1024,
+      maxImportUncompressedBytes:
+        options.maxImportUncompressedBytes ?? 500 * 1024 * 1024,
+      maxImportFiles: options.maxImportFiles ?? 10_000,
+      maxImportFileBytes: options.maxImportFileBytes ?? 32 * 1024 * 1024,
+      importTtlMs: options.importTtlMs ?? 15 * 60 * 1000,
     });
   });
 

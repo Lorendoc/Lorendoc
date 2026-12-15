@@ -3,11 +3,6 @@
 Lorendoc is an open-source, self-hosted documentation management platform built
 around Markdown content.
 
-- Phase 1 provides a working multi-project editor.
-- Phase 2 adds a shared server Markdown Engine for Live Preview.
-- Phase 3 adds a Documentation Viewer for reading saved project docs.
-- Phase 4 compiles each project into a standalone static documentation site.
-
 ## Requirements
 
 - Node.js 24 LTS (the exact development version is in `.node-version`)
@@ -65,7 +60,10 @@ Common environment variables:
 - `NODE_ENV` (`development` | `test` | `production`)
 - `LOG_LEVEL`
 - `DATA_DIR` — runtime data root (default `./data`)
+- `EXPORT_DIR` — website folder export root (default `DATA_DIR/exports`)
 - `MAX_ASSET_BYTES`
+- `MAX_IMPORT_BYTES`, `MAX_IMPORT_UNCOMPRESSED_BYTES`, `MAX_IMPORT_FILES`,
+  `MAX_IMPORT_FILE_BYTES`, `IMPORT_TTL_MS`
 
 ## Data storage
 
@@ -80,7 +78,8 @@ assets/images/
 
 Compiled static sites are written to `DATA_DIR/builds/{projectSlug}/` using
 Clean URLs (`.../page/index.html`). Build reports are stored outside the public
-site tree under `DATA_DIR/build-reports/`.
+site tree under `DATA_DIR/build-reports/`. Website folder exports go to
+`EXPORT_DIR/{projectSlug}/` (default `DATA_DIR/exports/`).
 
 Projects are identified by unique slug. Page nesting is stored in
 `navigation.json`; Markdown files remain flat and readable.
@@ -93,48 +92,6 @@ npm run migrate:storage -- --restore <backup>
 ```
 
 Do not run conversion against real user data without an explicit backup review.
-
-## Current features
-
-- Multiple documentation projects
-- Recursive navigation tree without groups
-- CodeMirror Markdown editing with Edit / Split / Preview
-- Explicit save with revision conflict detection
-- Image upload and asset panel
-- Shared server Markdown Engine for Live Preview
-- Relative Markdown link and asset resolution
-- Server-side syntax highlighting with light/dark compatible HTML
-- Documentation Viewer with navigation, outline, scrollspy, breadcrumbs,
-  previous/next, search, and light/dark/system themes
-- View documentation action from the editor (saved content)
-- Static Builder with Clean URLs, portable subdirectory hosting, autonomous
-  search index, and Build / Preview build actions in the editor
-- Development `pino-pretty` logs and production JSON logs
-
-## Known limitations
-
-- No authentication; suitable only for trusted local or controlled environments
-- No Git history, remote publishing, or WYSIWYG editor yet
-- Viewer Website Preview shows saved files only; unsaved editor drafts are not
-  live-synced into an open Viewer tab
-- Static Builder compiles saved project state only
-- Home page selection and public redirect maps are not configurable yet
-
-## Commands
-
-- `npm run dev` — backend and Vite development server
-- `npm run build` — production application build
-- `npm start` — run `dist/server.js`
-- `npm run lint` / `npm run typecheck` / `npm test`
-- `npm run format` / `npm run format:check`
-- `npm run migrate:storage` — one-shot experimental layout convert
-- `LORENDOC_BUILD_PERF=1 npm test -- tests/server/builder.test.ts` — optional
-  larger builder timing samples
-
-## Specs
-
-Technical notes live in `notes/`, starting with `notes/BUILD.md` and
-`notes/VIEWER.md`.
 
 ## License
 

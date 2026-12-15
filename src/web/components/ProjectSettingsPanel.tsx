@@ -9,9 +9,11 @@ interface ProjectSettingsPanelProps {
   project: ProjectRecord;
   saving: boolean;
   deleting: boolean;
+  exporting: boolean;
   errorMessage: string | null;
   onSave(input: { title: string; slug: string }): void;
   onDelete(confirmedSlug: string): void;
+  onExportProject(): void;
   onClose(): void;
 }
 
@@ -19,9 +21,11 @@ function ProjectSettingsForm({
   project,
   saving,
   deleting,
+  exporting,
   errorMessage,
   onSave,
   onDelete,
+  onExportProject,
   onClose,
 }: ProjectSettingsPanelProps) {
   const titleId = useId();
@@ -72,7 +76,7 @@ function ProjectSettingsForm({
   }
 
   const displayError = localError ?? errorMessage;
-  const busy = saving || deleting;
+  const busy = saving || deleting || exporting;
   const hasChanges =
     title.trim() !== project.title ||
     slug.trim().toLowerCase() !== project.slug;
@@ -144,6 +148,27 @@ function ProjectSettingsForm({
           </button>
         </div>
       </form>
+
+      <section className="project-settings-data" aria-label="Project data">
+        <h3>Project data</h3>
+        <button
+          type="button"
+          className="project-export-item"
+          disabled={busy}
+          onClick={onExportProject}
+        >
+          <span className="build-export-icon" aria-hidden="true">
+            ⧉
+          </span>
+          <span className="build-export-copy">
+            <strong>{exporting ? "Exporting..." : "Export project"}</strong>
+            <span>
+              Download Markdown files, navigation, settings and assets.
+            </span>
+          </span>
+          <span aria-hidden="true">↓</span>
+        </button>
+      </section>
 
       <div className="project-settings-danger">
         <div>

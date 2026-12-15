@@ -3,6 +3,9 @@ import type { Diagnostic } from "../markdown/types.js";
 export type BuildStatus =
   "not_built" | "building" | "completed" | "completed_with_warnings" | "failed";
 
+export type BuildFreshness =
+  "not_built" | "up_to_date" | "outdated" | "unknown";
+
 export interface BuildRoute {
   pageId: string;
   title: string;
@@ -27,6 +30,39 @@ export interface BuildDiagnostic {
 export type BuildResultStatus =
   "success" | "completed_with_warnings" | "failed";
 
+export type BuildAttemptStatus =
+  "running" | "success" | "completed_with_warnings" | "failed";
+
+export interface SuccessfulBuildInfo {
+  builtAt: string;
+  durationMs: number;
+  pageCount: number;
+  assetCount: number;
+  sizeBytes: number;
+  warnings: BuildDiagnostic[];
+  sourceHash: string;
+}
+
+export interface BuildAttemptInfo {
+  status: BuildAttemptStatus;
+  startedAt: string;
+  finishedAt?: string;
+  durationMs?: number;
+  errors?: BuildDiagnostic[];
+  warnings?: BuildDiagnostic[];
+}
+
+/** Persisted build metadata (schemaVersion 1). */
+export interface BuildMetadataDocument {
+  schemaVersion: 1;
+  projectSlug: string;
+  projectTitle: string;
+  builderVersion: number;
+  outputDirectory: string;
+  lastSuccessfulBuild: SuccessfulBuildInfo | null;
+  lastBuildAttempt: BuildAttemptInfo | null;
+}
+
 export interface BuildResult {
   projectSlug: string;
   projectTitle: string;
@@ -39,10 +75,19 @@ export interface BuildResult {
   errors: BuildDiagnostic[];
   hasPreviousBuild: boolean;
   finishedAt: string;
+  sizeBytes?: number;
+  sourceHash?: string;
+  freshness?: BuildFreshness;
 }
 
 export interface BuildReport extends BuildResult {
   state: BuildStatus;
+  schemaVersion?: 1;
+  builderVersion?: number;
+  buildAvailable: boolean;
+  freshness: BuildFreshness;
+  lastSuccessfulBuild: SuccessfulBuildInfo | null;
+  lastBuildAttempt: BuildAttemptInfo | null;
 }
 
 export interface BuildSnapshotPage {
@@ -67,6 +112,8 @@ export interface BuildSnapshot {
   assets: BuildSnapshotAsset[];
 }
 
+export const BUILDER_VERSION = 1;
+
 export const BUILD_DIAGNOSTIC_CODES = {
   INVALID_PROJECT: "INVALID_PROJECT",
   EMPTY_PROJECT: "EMPTY_PROJECT",
@@ -80,6 +127,7 @@ export const BUILD_DIAGNOSTIC_CODES = {
   OUTPUT_VALIDATION_FAILED: "OUTPUT_VALIDATION_FAILED",
   BUILD_ALREADY_RUNNING: "BUILD_ALREADY_RUNNING",
   BUILD_WRITE_FAILED: "BUILD_WRITE_FAILED",
+  BUILD_INTERRUPTED: "BUILD_INTERRUPTED",
 } as const;
 
 export function toBuildDiagnostic(

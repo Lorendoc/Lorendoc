@@ -14,27 +14,40 @@ import {
   ApiError,
   assetFileUrl,
   buildPreviewUrl,
+  commitProjectImport,
   createDocument,
   createProject,
   deleteAsset,
   deleteDocument,
   deleteProject,
   duplicateDocument,
+  exportWebsiteFolder,
   getDocument,
   getNavigation,
+  getProjectBuild,
   listAssets,
   listProjects,
   moveNode,
   patchDocument,
   patchProject,
   previewDelete,
+  projectZipUrl,
   saveDocument,
   startProjectBuild,
   uploadAsset,
+  validateProjectImport,
+  websiteZipUrl,
+  type BuildReportPayload,
   type BuildResultPayload,
+  type ImportValidatePayload,
 } from "./client/api";
-import { BuildDialog, type BuildDialogPhase } from "./components/BuildDialog";
+import {
+  BuildExportPanel,
+  type BuildExportPhase,
+} from "./components/BuildExportPanel";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
+import { FolderExportDialog } from "./components/FolderExportDialog";
+import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { ProjectSettingsPanel } from "./components/ProjectSettingsPanel";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import {
@@ -67,7 +80,7 @@ import {
 type WorkspaceMode = "edit" | "split" | "preview";
 type SaveState =
   "loading" | "saved" | "unsaved" | "saving" | "failed" | "conflict";
-type MainPanel = "editor" | "settings";
+type MainPanel = "editor" | "settings" | "build";
 
 type DraftCreateMode = "root" | "child" | "sibling";
 
@@ -162,18 +175,35 @@ export function App() {
   const [mainPanel, setMainPanel] = useState<MainPanel>("editor");
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsDeleting, setSettingsDeleting] = useState(false);
+  const [settingsExporting, setSettingsExporting] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [routeMissing, setRouteMissing] = useState<{
     projectSlug: string;
     pageId?: string;
   } | null>(null);
   const [viewDocsPromptOpen, setViewDocsPromptOpen] = useState(false);
-  const [buildPromptOpen, setBuildPromptOpen] = useState(false);
-  const [buildDialogOpen, setBuildDialogOpen] = useState(false);
-  const [buildPhase, setBuildPhase] = useState<BuildDialogPhase>("ready");
+  const [buildPhase, setBuildPhase] = useState<BuildExportPhase>("ready");
   const [buildResult, setBuildResult] = useState<BuildResultPayload | null>(
     null,
   );
+  const [buildReport, setBuildReport] = useState<BuildReportPayload | null>(
+    null,
+  );
+  const [folderDialogOpen, setFolderDialogOpen] = useState(false);
+  const [folderExportBusy, setFolderExportBusy] = useState(false);
+  const [folderExportMessage, setFolderExportMessage] = useState<string | null>(
+    null,
+  );
+  const [folderExportError, setFolderExportError] = useState<string | null>(
+    null,
+  );
+  const [folderConfirmReplace, setFolderConfirmReplace] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importValidating, setImportValidating] = useState(false);
+  const [importingProject, setImportingProject] = useState(false);
+  const [importPreview, setImportPreview] =
+    useState<ImportValidatePayload | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
 
   const hasUnsavedChanges =
     selectedDocument !== null && draftContent !== selectedDocument.content;
@@ -858,40 +888,46 @@ export function App() {
     }
   }
 
-  function requestBuildDocumentation(): void {
+  function openBuildWorkspace(): void {
     if (projectId === null) {
       return;
     }
-    if (hasUnsavedChangesRef.current) {
-      setBuildPromptOpen(true);
-      return;
-    }
-    openBuildDialog();
-  }
-
-  function openBuildDialog(): void {
-    setBuildDialogOpen(true);
-    setBuildPhase("ready");
+    setShowAssets(false);
+    setMainPanel("build");
+    setBuildPhase("loading");
     setBuildResult(null);
+    setFolderExportMessage(null);
+    setFolderExportError(null);
+    setFolderConfirmReplace(false);
+    setFolderDialogOpen(false);
+    void refreshBuildStatus();
   }
 
-  async function confirmBuildDocumentation(
-    decision: "save" | "saved" | "cancel",
-  ): Promise<void> {
-    if (decision === "cancel") {
-      setBuildPromptOpen(false);
+  async function refreshBuildStatus(): Promise<void> {
+    if (projectId === null) {
       return;
     }
-
-    if (decision === "save") {
-      const saved = await handleSave();
-      if (!saved) {
-        return;
+    try {
+      const report = await getProjectBuild(projectId);
+      setBuildReport(report);
+      if (report.state === "building") {
+        setBuildPhase("building");
+      } else if (report.state === "failed") {
+        setBuildPhase("failed");
+        setBuildResult(report);
+      } else if (report.state === "completed_with_warnings") {
+        setBuildPhase("completed_with_warnings");
+        setBuildResult(report);
+      } else if (report.state === "completed") {
+        setBuildPhase("completed");
+        setBuildResult(report);
+      } else {
+        setBuildPhase("ready");
       }
+    } catch (error) {
+      setBuildPhase("ready");
+      setStatusMessage(getErrorMessage(error));
     }
-
-    setBuildPromptOpen(false);
-    openBuildDialog();
   }
 
   async function runProjectBuild(): Promise<void> {
@@ -905,6 +941,7 @@ export function App() {
     try {
       const result = await startProjectBuild(projectId);
       setBuildResult(result);
+      await refreshBuildStatus();
       if (result.status === "failed") {
         setBuildPhase("failed");
         setStatusMessage("Build failed.");
@@ -937,12 +974,13 @@ export function App() {
             message: getErrorMessage(error),
           },
         ],
-        hasPreviousBuild: buildResult?.hasPreviousBuild ?? false,
+        hasPreviousBuild: buildReport?.buildAvailable ?? false,
         finishedAt: new Date().toISOString(),
       };
       setBuildResult(failed);
       setBuildPhase("failed");
       setStatusMessage(getErrorMessage(error));
+      await refreshBuildStatus().catch(() => undefined);
     }
   }
 
@@ -951,6 +989,122 @@ export function App() {
       return;
     }
     openViewerTab(buildPreviewUrl(projectId));
+  }
+
+  function downloadWebsiteZip(): void {
+    if (projectId === null) {
+      return;
+    }
+    window.location.assign(websiteZipUrl(projectId));
+  }
+
+  function openFolderExportDialog(): void {
+    setFolderDialogOpen(true);
+    setFolderConfirmReplace(false);
+    setFolderExportError(null);
+  }
+
+  function closeFolderExportDialog(): void {
+    if (folderExportBusy) {
+      return;
+    }
+    setFolderDialogOpen(false);
+    setFolderConfirmReplace(false);
+    setFolderExportError(null);
+  }
+
+  async function runFolderExport(replace: boolean): Promise<void> {
+    if (projectId === null || folderExportBusy) {
+      return;
+    }
+    setFolderExportBusy(true);
+    setFolderExportError(null);
+    setFolderExportMessage(null);
+    try {
+      const result = await exportWebsiteFolder(projectId, replace);
+      setFolderConfirmReplace(false);
+      setFolderDialogOpen(false);
+      setFolderExportMessage(`Exported to ${result.destination}`);
+      setStatusMessage(`Website exported to ${result.destination}`);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.code === "EXPORT_DESTINATION_EXISTS"
+      ) {
+        setFolderConfirmReplace(true);
+        setFolderExportError(null);
+      } else {
+        setFolderExportError(getErrorMessage(error));
+      }
+    } finally {
+      setFolderExportBusy(false);
+    }
+  }
+
+  function downloadProjectZip(): void {
+    if (projectId === null || settingsExporting) {
+      return;
+    }
+    setSettingsExporting(true);
+    setStatusMessage("Exporting project...");
+    window.location.assign(projectZipUrl(projectId));
+    window.setTimeout(() => {
+      setSettingsExporting(false);
+      setStatusMessage("Project export started.");
+    }, 500);
+  }
+
+  function openImportDialog(): void {
+    setImportDialogOpen(true);
+    setImportPreview(null);
+    setImportError(null);
+  }
+
+  async function handleImportValidate(file: File): Promise<void> {
+    setImportValidating(true);
+    setImportError(null);
+    try {
+      const preview = await validateProjectImport(file);
+      setImportPreview(preview);
+    } catch (error) {
+      setImportPreview(null);
+      setImportError(getErrorMessage(error));
+    } finally {
+      setImportValidating(false);
+    }
+  }
+
+  async function handleImportCommit(input: {
+    title: string;
+    slug: string;
+  }): Promise<void> {
+    if (importPreview === null || importingProject) {
+      return;
+    }
+    setImportingProject(true);
+    setImportError(null);
+    try {
+      const projectRecord = await commitProjectImport({
+        importId: importPreview.importId,
+        title: input.title,
+        slug: input.slug,
+      });
+      const nextProjects = sortProjects([
+        ...projects.filter((item) => item.slug !== projectRecord.slug),
+        projectRecord,
+      ]);
+      setProjects(nextProjects);
+      setImportDialogOpen(false);
+      setImportPreview(null);
+      setCreateDialogOpen(false);
+      setRouteMissing(null);
+      setStatusMessage(`Imported project ${projectRecord.title}.`);
+      requestProjectSwitch(projectRecord.slug);
+    } catch (error) {
+      setImportError(getErrorMessage(error));
+    } finally {
+      setImportingProject(false);
+    }
   }
 
   async function handleSave(): Promise<boolean> {
@@ -1478,9 +1632,36 @@ export function App() {
                         setCreateProjectError(null);
                         setCreateDialogOpen(true);
                       }}
+                      onImportProject={openImportDialog}
                     />
                   </div>
                 ) : (
+                  <div className="welcome-actions">
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() => {
+                        setCreateProjectError(null);
+                        setCreateDialogOpen(true);
+                      }}
+                    >
+                      + Create project
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-button"
+                      onClick={openImportDialog}
+                    >
+                      Import project
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <h1>Welcome to Lorendoc</h1>
+                <p>Create your first documentation project.</p>
+                <div className="welcome-actions">
                   <button
                     type="button"
                     className="primary-button"
@@ -1491,22 +1672,14 @@ export function App() {
                   >
                     + Create project
                   </button>
-                )}
-              </>
-            ) : (
-              <>
-                <h1>Welcome to Lorendoc</h1>
-                <p>Create your first documentation project.</p>
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => {
-                    setCreateProjectError(null);
-                    setCreateDialogOpen(true);
-                  }}
-                >
-                  + Create project
-                </button>
+                  <button
+                    type="button"
+                    className="ghost-button"
+                    onClick={openImportDialog}
+                  >
+                    Import project
+                  </button>
+                </div>
               </>
             )}
             <p className="status-inline">{statusMessage}</p>
@@ -1523,6 +1696,26 @@ export function App() {
             }
           }}
           onSubmit={handleCreateProject}
+        />
+        <ImportProjectDialog
+          open={importDialogOpen}
+          validating={importValidating}
+          importing={importingProject}
+          preview={importPreview}
+          errorMessage={importError}
+          onClose={() => {
+            if (!importValidating && !importingProject) {
+              setImportDialogOpen(false);
+              setImportPreview(null);
+              setImportError(null);
+            }
+          }}
+          onValidate={(file) => {
+            void handleImportValidate(file);
+          }}
+          onImport={(input) => {
+            void handleImportCommit(input);
+          }}
         />
       </>
     );
@@ -1555,12 +1748,6 @@ export function App() {
           className="sidebar"
           style={{ width: `${String(sidebarWidth)}px` }}
         >
-          <div className="sidebar-brand">
-            <span className="logo-mark" aria-hidden="true">
-              L
-            </span>
-            <span className="brand-name">Lorendoc</span>
-          </div>
           <section className="sidebar-section">
             <div className="sidebar-project-switcher">
               <ProjectSwitcher
@@ -1571,6 +1758,7 @@ export function App() {
                   setCreateProjectError(null);
                   setCreateDialogOpen(true);
                 }}
+                onImportProject={openImportDialog}
               />
             </div>
             <nav className="tree" aria-label="Documentation pages">
@@ -1699,7 +1887,13 @@ export function App() {
 
         <section className="editor-section">
           <header className="app-header">
-            <div className="header-actions">
+            <div className="app-header-start">
+              <span className="logo-mark" aria-hidden="true">
+                L
+              </span>
+              <span className="brand-name">Lorendoc</span>
+            </div>
+            <div className="app-header-center">
               <div
                 className="mode-switch"
                 role="tablist"
@@ -1709,8 +1903,16 @@ export function App() {
                   <button
                     key={item}
                     type="button"
-                    className={mode === item ? "is-active" : undefined}
-                    onClick={() => setMode(item)}
+                    className={
+                      mainPanel === "editor" && mode === item
+                        ? "is-active"
+                        : undefined
+                    }
+                    onClick={() => {
+                      setShowAssets(false);
+                      setMainPanel("editor");
+                      setMode(item);
+                    }}
                   >
                     {item.charAt(0).toUpperCase()}
                     {item.slice(1)}
@@ -1727,26 +1929,64 @@ export function App() {
               >
                 View documentation
               </button>
+            </div>
+            <div className="app-header-end">
               <button
                 type="button"
-                className="primary-button build-header-button"
+                className={`build-header-button${
+                  mainPanel === "build" ? " is-active" : ""
+                }`}
                 disabled={projectId === null}
                 onClick={() => {
-                  requestBuildDocumentation();
+                  openBuildWorkspace();
                 }}
               >
-                Build
+                <CubeHeaderIcon /> Build & Export
               </button>
             </div>
           </header>
-          {mainPanel === "settings" && project !== null ? (
+          {mainPanel === "build" ? (
+            <BuildExportPanel
+              projectTitle={project?.title ?? "Project"}
+              projectSlug={projectId}
+              phase={buildPhase}
+              report={buildReport}
+              result={buildResult}
+              hasUnsavedChanges={hasUnsavedChanges}
+              folderExportBusy={folderExportBusy}
+              folderExportMessage={folderExportMessage}
+              onBackToEditor={() => {
+                if (buildPhase !== "building") {
+                  setMainPanel("editor");
+                }
+              }}
+              onBuild={() => {
+                void runProjectBuild();
+              }}
+              onPreviewBuild={openBuildPreview}
+              onDownloadZip={downloadWebsiteZip}
+              onExportFolder={openFolderExportDialog}
+              onCopyPath={(path) => {
+                void navigator.clipboard.writeText(path).then(
+                  () => {
+                    setStatusMessage("Path copied.");
+                  },
+                  () => {
+                    setStatusMessage("Could not copy path.");
+                  },
+                );
+              }}
+            />
+          ) : mainPanel === "settings" && project !== null ? (
             <ProjectSettingsPanel
               project={project}
               saving={settingsSaving}
               deleting={settingsDeleting}
+              exporting={settingsExporting}
               errorMessage={settingsError}
               onSave={(input) => void handleSaveProject(input)}
               onDelete={(slug) => requestDeleteProject(slug)}
+              onExportProject={downloadProjectZip}
               onClose={() => setMainPanel("editor")}
             />
           ) : selectedDocument === null ? (
@@ -2106,56 +2346,19 @@ export function App() {
         </div>
       ) : null}
 
-      {buildPromptOpen ? (
-        <div className="dialog-backdrop" role="presentation">
-          <section className="dialog-card" role="dialog" aria-modal="true">
-            <h2>Unsaved changes</h2>
-            <p>
-              Static Builder compiles the saved project state. Save before
-              building, or continue with the last saved documents.
-            </p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => void confirmBuildDocumentation("save")}
-              >
-                Save and build
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmBuildDocumentation("saved")}
-              >
-                Build saved version
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmBuildDocumentation("cancel")}
-              >
-                Cancel
-              </button>
-            </div>
-          </section>
-        </div>
-      ) : null}
-
-      <BuildDialog
-        open={buildDialogOpen}
-        projectTitle={project?.title ?? "Project"}
-        outputDirectory={
-          projectId === null ? "data/builds/" : `data/builds/${projectId}/`
-        }
-        phase={buildPhase}
-        result={buildResult}
-        onClose={() => {
-          if (buildPhase !== "building") {
-            setBuildDialogOpen(false);
-          }
+      <FolderExportDialog
+        open={folderDialogOpen}
+        projectSlug={projectId}
+        busy={folderExportBusy}
+        confirmReplace={folderConfirmReplace}
+        errorMessage={folderExportError}
+        onCancel={closeFolderExportDialog}
+        onExport={() => {
+          void runFolderExport(false);
         }}
-        onBuild={() => {
-          void runProjectBuild();
+        onConfirmReplace={() => {
+          void runFolderExport(true);
         }}
-        onPreviewBuild={openBuildPreview}
       />
 
       <CreateProjectDialog
@@ -2169,6 +2372,27 @@ export function App() {
           }
         }}
         onSubmit={handleCreateProject}
+      />
+
+      <ImportProjectDialog
+        open={importDialogOpen}
+        validating={importValidating}
+        importing={importingProject}
+        preview={importPreview}
+        errorMessage={importError}
+        onClose={() => {
+          if (!importValidating && !importingProject) {
+            setImportDialogOpen(false);
+            setImportPreview(null);
+            setImportError(null);
+          }
+        }}
+        onValidate={(file) => {
+          void handleImportValidate(file);
+        }}
+        onImport={(input) => {
+          void handleImportCommit(input);
+        }}
       />
     </main>
   );
@@ -2736,6 +2960,32 @@ function savePillClass(
     return "is-unsaved";
   }
   return "is-saved";
+}
+
+function CubeHeaderIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M12 2.5 20 7v10l-8 4.5L4 17V7l8-4.5Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 12.5 20 7M12 12.5 4 7M12 12.5V22"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 function SaveIcon() {

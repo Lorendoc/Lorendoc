@@ -17,6 +17,7 @@ interface ProjectSwitcherProps {
   activeSlug: string | null;
   onSelect(projectSlug: string): void;
   onCreateProject(): void;
+  onImportProject(): void;
 }
 
 export function ProjectSwitcher({
@@ -24,6 +25,7 @@ export function ProjectSwitcher({
   activeSlug,
   onSelect,
   onCreateProject,
+  onImportProject,
 }: ProjectSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -237,6 +239,17 @@ export function ProjectSwitcher({
             >
               <span aria-hidden="true">+</span>
               Create project
+            </button>
+            <button
+              type="button"
+              className="project-switcher-create"
+              onClick={() => {
+                setOpen(false);
+                onImportProject();
+              }}
+            >
+              <span aria-hidden="true">↑</span>
+              Import project
             </button>
           </div>
         </div>

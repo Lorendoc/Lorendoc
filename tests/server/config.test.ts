@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { createLoggerOptions, loadConfig } from "../../src/service/config.js";
+import {
+  createLoggerOptions,
+  loadConfig,
+  resolveExportRoot,
+} from "../../src/service/config.js";
+
+const defaultLimits = {
+  MAX_ASSET_BYTES: 5 * 1024 * 1024,
+  MAX_IMPORT_BYTES: 100 * 1024 * 1024,
+  MAX_IMPORT_UNCOMPRESSED_BYTES: 500 * 1024 * 1024,
+  MAX_IMPORT_FILES: 10_000,
+  MAX_IMPORT_FILE_BYTES: 32 * 1024 * 1024,
+  IMPORT_TTL_MS: 15 * 60 * 1000,
+  EXPORT_DIR: undefined,
+};
 
 describe("loadConfig", () => {
   it("uses safe development defaults", () => {
@@ -10,7 +24,7 @@ describe("loadConfig", () => {
       PORT: 3000,
       LOG_LEVEL: "debug",
       DATA_DIR: "data",
-      MAX_ASSET_BYTES: 5 * 1024 * 1024,
+      ...defaultLimits,
     });
   });
 
@@ -32,7 +46,7 @@ describe("loadConfig", () => {
       PORT: 3000,
       LOG_LEVEL: "warn",
       DATA_DIR: "data",
-      MAX_ASSET_BYTES: 5 * 1024 * 1024,
+      ...defaultLimits,
     });
   });
 
@@ -43,6 +57,7 @@ describe("loadConfig", () => {
         HOST: "0.0.0.0",
         PORT: "8080",
         LOG_LEVEL: "warn",
+        EXPORT_DIR: "/data/exports",
       }),
     ).toEqual({
       NODE_ENV: "production",
@@ -50,7 +65,8 @@ describe("loadConfig", () => {
       PORT: 8080,
       LOG_LEVEL: "warn",
       DATA_DIR: "data",
-      MAX_ASSET_BYTES: 5 * 1024 * 1024,
+      ...defaultLimits,
+      EXPORT_DIR: "/data/exports",
     });
   });
 
@@ -81,5 +97,12 @@ describe("loadConfig", () => {
     );
 
     expect(options.transport?.target).toBe("pino-pretty");
+  });
+
+  it("resolves export root under DATA_DIR by default", () => {
+    expect(resolveExportRoot("data", undefined)).toBe("data/exports");
+    expect(resolveExportRoot("data", "/custom/exports")).toBe(
+      "/custom/exports",
+    );
   });
 });

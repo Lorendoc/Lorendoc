@@ -20,7 +20,6 @@ import {
   pathExists,
   readUtf8File,
   withProjectLock,
-  writeJsonAtomic,
 } from "../storage/fs.js";
 import { enhanceViewerHtml } from "../viewer/enhance.js";
 import {
@@ -31,20 +30,35 @@ import {
 } from "../viewer/tree.js";
 import { copyAssetsToStaging, listProjectImageAssets } from "./assets.js";
 import { buildRootRedirectHtml, wrapStaticHtml } from "./document.js";
+import { fingerprintFromSnapshot } from "./fingerprint.js";
 import { findRouteByPageId, generateRouteMap } from "./routes-map.js";
 import {
   buildOutputPath,
-  buildReportPath,
   buildStagingPath,
   cleanupStaging,
   replaceBuildDirectory,
 } from "./replace.js";
 import { renderStaticPage } from "./renderer.js";
+import {
+  applyFailedAttempt,
+  applyRunningAttempt,
+  applySuccessfulAttempt,
+  buildDirectoryAvailable,
+  computeFreshness,
+  directorySizeBytes,
+  displayOutputDirectory,
+  emptyMetadata,
+  interruptStaleRunningAttempts,
+  metadataToReport,
+  readBuildMetadata,
+  writeBuildMetadata,
+} from "./report.js";
 import { buildStaticSearchIndex } from "./search.js";
 import {
   BUILD_DIAGNOSTIC_CODES,
   toBuildDiagnostic,
   type BuildDiagnostic,
+  type BuildMetadataDocument,
   type BuildReport,
   type BuildResult,
   type BuildRoute,
@@ -61,7 +75,8 @@ const BLOCKING_MARKDOWN_CODES = new Set([
 ]);
 
 const buildLocks = new Map<string, Promise<void>>();
-const inMemoryReports = new Map<string, BuildReport>();
+const inMemoryBuilding = new Set<string>();
+const inMemoryMetadata = new Map<string, BuildMetadataDocument>();
 
 export class BuilderService {
   constructor(
@@ -70,42 +85,60 @@ export class BuilderService {
     private readonly logger: FastifyBaseLogger,
   ) {}
 
+  async initialize(): Promise<void> {
+    await ensureDirectory(join(this.dataRoot, "builds"));
+    await ensureDirectory(join(this.dataRoot, "build-reports"));
+  }
+
+  isBuildRunning(projectSlug: string): boolean {
+    return buildLocks.has(projectSlug) || inMemoryBuilding.has(projectSlug);
+  }
+
   async getBuildStatus(projectSlug: string): Promise<BuildReport> {
-    await this.projects.readProject(projectSlug);
-    const memory = inMemoryReports.get(projectSlug);
-    if (memory !== undefined) {
-      return memory;
-    }
-
-    const reportPath = buildReportPath(this.dataRoot, projectSlug);
-    if (await pathExists(reportPath)) {
-      const raw = JSON.parse(await readUtf8File(reportPath)) as BuildReport;
-      if (raw.state === "building") {
-        return {
-          ...raw,
-          state: raw.status === "failed" ? "failed" : "not_built",
-        };
-      }
-      return raw;
-    }
-
-    const output = buildOutputPath(this.dataRoot, projectSlug);
-    const hasBuild = await pathExists(join(output, "index.html"));
     const project = await this.projects.readProject(projectSlug);
-    return {
+    let metadata =
+      inMemoryMetadata.get(projectSlug) ??
+      (await readBuildMetadata(this.dataRoot, projectSlug));
+
+    if (metadata !== null) {
+      const interrupted = interruptStaleRunningAttempts(metadata);
+      if (interrupted !== metadata && !inMemoryBuilding.has(projectSlug)) {
+        metadata = interrupted;
+        await writeBuildMetadata(this.dataRoot, metadata);
+        inMemoryMetadata.set(projectSlug, metadata);
+      }
+    }
+
+    const buildAvailable = await buildDirectoryAvailable(
+      this.dataRoot,
+      projectSlug,
+    );
+
+    let currentSourceHash: string | null = null;
+    try {
+      const hash = await withProjectLock(projectSlug, async () => {
+        const snapshot = await this.loadSnapshot(projectSlug);
+        return fingerprintFromSnapshot(snapshot);
+      });
+      currentSourceHash = hash;
+    } catch {
+      // Freshness falls back to unknown when the snapshot cannot be hashed.
+    }
+
+    const freshness = computeFreshness({
+      buildAvailable,
+      lastSuccessfulBuild: metadata?.lastSuccessfulBuild ?? null,
+      currentSourceHash,
+    });
+
+    return metadataToReport({
+      metadata,
       projectSlug,
       projectTitle: project.title,
-      status: hasBuild ? "success" : "failed",
-      state: hasBuild ? "completed" : "not_built",
-      pageCount: 0,
-      assetCount: 0,
-      durationMs: 0,
-      outputDirectory: displayOutputDirectory(projectSlug),
-      warnings: [],
-      errors: [],
-      hasPreviousBuild: hasBuild,
-      finishedAt: new Date(0).toISOString(),
-    };
+      buildAvailable,
+      freshness,
+      inMemoryBuilding: inMemoryBuilding.has(projectSlug),
+    });
   }
 
   async buildProject(projectSlug: string): Promise<BuildResult> {
@@ -124,32 +157,29 @@ export class BuilderService {
     buildLocks.set(projectSlug, gate);
 
     const started = Date.now();
-    const previousExists = await pathExists(
-      buildOutputPath(this.dataRoot, projectSlug),
+    const startedAt = new Date(started).toISOString();
+    const previousExists = await buildDirectoryAvailable(
+      this.dataRoot,
+      projectSlug,
     );
 
     try {
       const project = await this.projects.readProject(projectSlug);
-      this.setReport({
-        projectSlug,
-        projectTitle: project.title,
-        status: "failed",
-        state: "building",
-        pageCount: 0,
-        assetCount: 0,
-        durationMs: 0,
-        outputDirectory: displayOutputDirectory(projectSlug),
-        warnings: [],
-        errors: [],
-        hasPreviousBuild: previousExists,
-        finishedAt: new Date().toISOString(),
-      });
+      let metadata =
+        (await readBuildMetadata(this.dataRoot, projectSlug)) ??
+        emptyMetadata(projectSlug, project.title);
+      metadata = interruptStaleRunningAttempts(metadata);
+      metadata = applyRunningAttempt(metadata, startedAt);
+      inMemoryBuilding.add(projectSlug);
+      inMemoryMetadata.set(projectSlug, metadata);
+      await writeBuildMetadata(this.dataRoot, metadata);
 
       this.logger.info({ projectSlug }, "Build started");
 
       const snapshot = await withProjectLock(projectSlug, async () =>
         this.loadSnapshot(projectSlug),
       );
+      const sourceHash = await fingerprintFromSnapshot(snapshot);
 
       if (snapshot.pages.length === 0) {
         const result = failedResult({
@@ -165,7 +195,7 @@ export class BuilderService {
           ],
           hasPreviousBuild: previousExists,
         });
-        await this.persistReport(result, "failed");
+        await this.persistFailedAttempt(projectSlug, result, startedAt);
         this.logger.warn({ projectSlug }, "Build failed");
         return result;
       }
@@ -180,7 +210,7 @@ export class BuilderService {
           errors: routeMap.errors,
           hasPreviousBuild: previousExists,
         });
-        await this.persistReport(result, "failed");
+        await this.persistFailedAttempt(projectSlug, result, startedAt);
         this.logger.warn(
           { projectSlug, errors: routeMap.errors.length },
           "Build failed",
@@ -211,7 +241,7 @@ export class BuilderService {
             assetCount: snapshot.assets.length,
             hasPreviousBuild: previousExists,
           });
-          await this.persistReport(result, "failed");
+          await this.persistFailedAttempt(projectSlug, result, startedAt);
           this.logger.warn(
             {
               projectSlug,
@@ -239,7 +269,7 @@ export class BuilderService {
             assetCount: snapshot.assets.length,
             hasPreviousBuild: previousExists,
           });
-          await this.persistReport(result, "failed");
+          await this.persistFailedAttempt(projectSlug, result, startedAt);
           return result;
         }
 
@@ -293,7 +323,7 @@ export class BuilderService {
             assetCount: snapshot.assets.length,
             hasPreviousBuild: previousExists,
           });
-          await this.persistReport(result, "failed");
+          await this.persistFailedAttempt(projectSlug, result, startedAt);
           this.logger.warn({ projectSlug }, "Build failed");
           return result;
         }
@@ -315,12 +345,15 @@ export class BuilderService {
             assetCount: snapshot.assets.length,
             hasPreviousBuild: previousExists || replaceResult.previousPreserved,
           });
-          await this.persistReport(result, "failed");
+          await this.persistFailedAttempt(projectSlug, result, startedAt);
           this.logger.warn({ projectSlug }, "Build failed");
           return result;
         }
 
         const durationMs = Date.now() - started;
+        const sizeBytes = await directorySizeBytes(
+          buildOutputPath(this.dataRoot, projectSlug),
+        );
         const status =
           compileResult.warnings.length > 0
             ? "completed_with_warnings"
@@ -337,10 +370,15 @@ export class BuilderService {
           errors: [],
           hasPreviousBuild: true,
           finishedAt: new Date().toISOString(),
+          sizeBytes,
+          sourceHash,
+          freshness: "up_to_date",
         };
-        await this.persistReport(
+        await this.persistSuccessfulAttempt(
+          projectSlug,
           result,
-          status === "success" ? "completed" : "completed_with_warnings",
+          sourceHash,
+          sizeBytes,
         );
         this.logger.info(
           {
@@ -361,7 +399,7 @@ export class BuilderService {
       const durationMs = Date.now() - started;
       const diagnostic = toCaughtDiagnostic(error);
       const projectTitle =
-        inMemoryReports.get(projectSlug)?.projectTitle ?? projectSlug;
+        inMemoryMetadata.get(projectSlug)?.projectTitle ?? projectSlug;
       const result = failedResult({
         projectSlug,
         projectTitle,
@@ -369,7 +407,7 @@ export class BuilderService {
         errors: [diagnostic],
         hasPreviousBuild: previousExists,
       });
-      await this.persistReport(result, "failed");
+      await this.persistFailedAttempt(projectSlug, result, startedAt);
       this.logger.error(
         { err: error, projectSlug, durationMs },
         "Build failed",
@@ -383,6 +421,7 @@ export class BuilderService {
       }
       return result;
     } finally {
+      inMemoryBuilding.delete(projectSlug);
       release?.();
       buildLocks.delete(projectSlug);
     }
@@ -781,19 +820,38 @@ export class BuilderService {
     }
   }
 
-  private setReport(report: BuildReport): void {
-    inMemoryReports.set(report.projectSlug, report);
+  private async persistFailedAttempt(
+    projectSlug: string,
+    result: BuildResult,
+    startedAt: string,
+  ): Promise<void> {
+    const existing =
+      inMemoryMetadata.get(projectSlug) ??
+      (await readBuildMetadata(this.dataRoot, projectSlug)) ??
+      emptyMetadata(projectSlug, result.projectTitle);
+    const metadata = applyFailedAttempt(existing, result, startedAt);
+    inMemoryMetadata.set(projectSlug, metadata);
+    await writeBuildMetadata(this.dataRoot, metadata);
   }
 
-  private async persistReport(
+  private async persistSuccessfulAttempt(
+    projectSlug: string,
     result: BuildResult,
-    state: BuildReport["state"],
+    sourceHash: string,
+    sizeBytes: number,
   ): Promise<void> {
-    const report: BuildReport = { ...result, state };
-    this.setReport(report);
-    const path = buildReportPath(this.dataRoot, result.projectSlug);
-    await ensureDirectory(dirname(path));
-    await writeJsonAtomic(path, report);
+    const existing =
+      inMemoryMetadata.get(projectSlug) ??
+      (await readBuildMetadata(this.dataRoot, projectSlug)) ??
+      emptyMetadata(projectSlug, result.projectTitle);
+    const metadata = applySuccessfulAttempt(
+      existing,
+      result,
+      sourceHash,
+      sizeBytes,
+    );
+    inMemoryMetadata.set(projectSlug, metadata);
+    await writeBuildMetadata(this.dataRoot, metadata);
   }
 }
 
@@ -810,10 +868,6 @@ function snapshotPagesToNavigation(pages: BuildSnapshotPage[]): Page[] {
     }
     return item;
   });
-}
-
-function displayOutputDirectory(projectSlug: string): string {
-  return `data/builds/${projectSlug}/`;
 }
 
 function failedResult(options: {

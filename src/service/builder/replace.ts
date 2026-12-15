@@ -9,6 +9,63 @@ import {
 } from "../storage/fs.js";
 import { BUILD_DIAGNOSTIC_CODES, type BuildDiagnostic } from "./types.js";
 
+interface BuildAccessState {
+  readers: number;
+  replacing: boolean;
+  waiters: Array<() => void>;
+}
+
+const buildAccess = new Map<string, BuildAccessState>();
+
+function getAccess(projectSlug: string): BuildAccessState {
+  let state = buildAccess.get(projectSlug);
+  if (state === undefined) {
+    state = { readers: 0, replacing: false, waiters: [] };
+    buildAccess.set(projectSlug, state);
+  }
+  return state;
+}
+
+function notifyWaiters(state: BuildAccessState): void {
+  const waiters = state.waiters.splice(0);
+  for (const resolve of waiters) {
+    resolve();
+  }
+}
+
+/** Acquire a shared read lock on the published build directory. */
+export async function acquireBuildReadLock(
+  projectSlug: string,
+): Promise<() => void> {
+  for (;;) {
+    const state = getAccess(projectSlug);
+    if (!state.replacing) {
+      state.readers += 1;
+      return () => {
+        state.readers = Math.max(0, state.readers - 1);
+        if (state.readers === 0) {
+          notifyWaiters(state);
+        }
+      };
+    }
+    await new Promise<void>((resolve) => {
+      state.waiters.push(resolve);
+    });
+  }
+}
+
+async function waitForNoReaders(projectSlug: string): Promise<void> {
+  for (;;) {
+    const state = getAccess(projectSlug);
+    if (state.readers === 0) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      state.waiters.push(resolve);
+    });
+  }
+}
+
 export function buildStagingPath(
   dataRoot: string,
   projectSlug: string,
@@ -30,13 +87,17 @@ export function buildBackupPath(dataRoot: string, projectSlug: string): string {
 
 /**
  * Replace the previous successful build with the staging directory.
- * Uses two-step rename with rollback. Not claimed as fully atomic on all FS.
+ * Waits for active readers, then uses two-step rename with rollback.
  */
 export async function replaceBuildDirectory(options: {
   dataRoot: string;
   projectSlug: string;
   stagingRoot: string;
 }): Promise<{ errors: BuildDiagnostic[]; previousPreserved: boolean }> {
+  const state = getAccess(options.projectSlug);
+  state.replacing = true;
+  await waitForNoReaders(options.projectSlug);
+
   const outputRoot = buildOutputPath(options.dataRoot, options.projectSlug);
   const backupRoot = buildBackupPath(options.dataRoot, options.projectSlug);
   const hadPrevious = await pathExists(outputRoot);
@@ -85,6 +146,9 @@ export async function replaceBuildDirectory(options: {
         },
       ],
     };
+  } finally {
+    state.replacing = false;
+    notifyWaiters(state);
   }
 }
 

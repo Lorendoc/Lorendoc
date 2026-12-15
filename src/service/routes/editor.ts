@@ -6,8 +6,11 @@ import type { FastifyInstance } from "fastify";
 import { AssetService } from "../assets/service.js";
 import { BuilderService } from "../builder/index.js";
 import { registerBuilderRoutes } from "../builder/routes.js";
+import { resolveExportRoot } from "../config.js";
 import { PreviewService } from "../documents/preview.js";
 import { DocumentService } from "../documents/service.js";
+import { ProjectExportService, WebsiteExportService } from "../export/index.js";
+import { ProjectImportService } from "../import/index.js";
 import { NavigationService } from "../navigation/service.js";
 import { ProjectStore } from "../projects/store.js";
 import { AppError, assertNotSymlink } from "../storage/fs.js";
@@ -37,10 +40,17 @@ export async function registerEditorRoutes(
   app: FastifyInstance,
   options: {
     dataRoot: string;
+    exportRoot?: string | undefined;
     maxAssetBytes: number;
+    maxImportBytes: number;
+    maxImportUncompressedBytes: number;
+    maxImportFiles: number;
+    maxImportFileBytes: number;
+    importTtlMs: number;
   },
 ): Promise<void> {
-  const projectStore = new ProjectStore(options.dataRoot, app.log);
+  const exportRoot = resolveExportRoot(options.dataRoot, options.exportRoot);
+  const projectStore = new ProjectStore(options.dataRoot, app.log, exportRoot);
   const documentService = new DocumentService(projectStore, app.log);
   const navigationService = new NavigationService(projectStore, app.log);
   const assetService = new AssetService(projectStore, documentService, app.log);
@@ -51,19 +61,127 @@ export async function registerEditorRoutes(
     options.dataRoot,
     app.log,
   );
+  const websiteExport = new WebsiteExportService(
+    projectStore,
+    options.dataRoot,
+    exportRoot,
+    app.log,
+  );
+  const projectExport = new ProjectExportService(
+    projectStore,
+    options.dataRoot,
+    app.log,
+  );
+  const projectImport = new ProjectImportService(
+    projectStore,
+    options.dataRoot,
+    {
+      maxUploadBytes: options.maxImportBytes,
+      maxUncompressedBytes: options.maxImportUncompressedBytes,
+      maxFiles: options.maxImportFiles,
+      maxFileBytes: options.maxImportFileBytes,
+      maxPathLength: 240,
+    },
+    options.importTtlMs,
+    app.log,
+  );
+
+  projectStore.setBusyChecker(
+    (projectSlug) =>
+      builderService.isBuildRunning(projectSlug) ||
+      websiteExport.isExportRunning(projectSlug),
+  );
 
   await projectStore.initialize();
+  await builderService.initialize();
+  await projectImport.cleanupStaleTemps();
+
   registerBuilderRoutes(app, {
     dataRoot: options.dataRoot,
     projects: projectStore,
     builder: builderService,
   });
 
+  // Multipart limit covers imports; asset uploads still enforce maxAssetBytes in AssetService.
   await app.register(fastifyMultipart, {
     limits: {
-      fileSize: options.maxAssetBytes,
+      fileSize: Math.max(options.maxAssetBytes, options.maxImportBytes),
       files: 1,
     },
+  });
+
+  app.get(
+    "/api/v1/projects/:projectSlug/export/website/zip",
+    async (request, reply) => {
+      const { projectSlug } = request.params as { projectSlug: string };
+      const result = await websiteExport.streamWebsiteZip(projectSlug);
+      reply.header(
+        "Content-Disposition",
+        `attachment; filename="${result.fileName}"`,
+      );
+      return reply.type("application/zip").send(result.stream);
+    },
+  );
+
+  app.post(
+    "/api/v1/projects/:projectSlug/export/website/folder",
+    async (request) => {
+      const { projectSlug } = request.params as { projectSlug: string };
+      const body = request.body as { replace?: boolean } | undefined;
+      return websiteExport.exportWebsiteFolder(
+        projectSlug,
+        body?.replace === true,
+      );
+    },
+  );
+
+  app.get(
+    "/api/v1/projects/:projectSlug/export/project",
+    async (request, reply) => {
+      const { projectSlug } = request.params as { projectSlug: string };
+      const result = await projectExport.streamProjectZip(projectSlug);
+      reply.header(
+        "Content-Disposition",
+        `attachment; filename="${result.fileName}"`,
+      );
+      return reply.type("application/zip").send(result.stream);
+    },
+  );
+
+  app.post(
+    "/api/v1/projects/import/validate",
+    {
+      bodyLimit: options.maxImportBytes + 1024 * 1024,
+    },
+    async (request) => {
+      const file = await request.file();
+      if (file === undefined) {
+        throw new AppError(400, "MISSING_FILE", "A ZIP archive is required");
+      }
+      const filename = file.filename || "project.zip";
+      if (!filename.toLowerCase().endsWith(".zip")) {
+        throw new AppError(
+          400,
+          "INVALID_ARCHIVE",
+          "Only ZIP archives can be imported",
+        );
+      }
+      return projectImport.validateUpload({
+        filename,
+        stream: file.file,
+      });
+    },
+  );
+
+  app.post("/api/v1/projects/import", async (request, reply) => {
+    const body = request.body as
+      { importId?: string; title?: string; slug?: string } | undefined;
+    const project = await projectImport.commitImport({
+      importId: parseString(body?.importId),
+      title: parseString(body?.title),
+      slug: parseString(body?.slug),
+    });
+    return reply.status(201).send(project);
   });
 
   app.get("/api/v1/projects", async () => ({
