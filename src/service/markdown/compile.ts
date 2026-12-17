@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 
+import { applyCodeCaptions } from "./codeCaptions.js";
 import { applyHeadingAnchors, phrasingToPlainText } from "./headings.js";
 import { applySyntaxHighlighting } from "./highlight.js";
 import { applyImageSizes } from "./images.js";
@@ -54,6 +55,7 @@ export async function compileMarkdown(
 
   neutralizeRawHtml(mdast, diagnostics);
   applyImageSizes(mdast);
+  applyCodeCaptions(mdast);
   const { headings } = applyHeadingAnchors(mdast, diagnostics);
   const { links, assets } = await resolveReferences(
     mdast,

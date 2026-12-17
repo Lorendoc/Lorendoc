@@ -48,6 +48,14 @@ export function createSanitizeSchema(): Schema {
     ["width", /^\d+$/u],
     ["height", /^\d+$/u],
   ];
+  attributes.p = [
+    ...(attributes.p ?? []),
+    ["className", /^(?:ld-code-title|ld-code-desc)$/u],
+  ];
+  attributes.blockquote = [
+    ...(attributes.blockquote ?? []),
+    ["className", /^(?:ld-code-title|ld-code-desc)$/u],
+  ];
 
   return {
     ...defaultSchema,

@@ -1,7 +1,8 @@
 # Lorendoc
 
 Lorendoc is an open-source, self-hosted documentation management platform built
-around Markdown content.
+around Markdown content. Authors can edit in Visual or Source mode on one
+CodeMirror 6 buffer; Markdown remains the only on-disk document format.
 
 ## Requirements
 
@@ -90,8 +91,6 @@ Experimental layouts can be converted with:
 npm run migrate:storage
 npm run migrate:storage -- --restore <backup>
 ```
-
-Do not run conversion against real user data without an explicit backup review.
 
 ## License
 

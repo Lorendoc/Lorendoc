@@ -1,11 +1,14 @@
 /* eslint-disable @typescript-eslint/no-confusing-void-expression */
 /* eslint-disable @typescript-eslint/unbound-method */
+/* eslint-disable react-hooks/refs */
+/* eslint-disable react-hooks/immutability */
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -50,11 +53,29 @@ import { FolderExportDialog } from "./components/FolderExportDialog";
 import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { ProjectSettingsPanel } from "./components/ProjectSettingsPanel";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { InsertTableMenu } from "./editor/components/InsertTableMenu";
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
 } from "./editor/MarkdownEditor";
 import { MarkdownPreview } from "./editor/MarkdownPreview";
+import {
+  applyEditorTheme,
+  clearEditorTheme,
+  loadEditorThemePreference,
+  resolveEditorTheme,
+  saveEditorThemePreference,
+  systemPrefersDark,
+  type EditorTheme,
+  type EditorThemePreference,
+} from "./editor/theme";
+import type { FormatActiveState } from "./editor/commands/format";
+import {
+  loadEditorModePreference,
+  modeLabel,
+  saveEditorModePreference,
+  type WorkspaceEditorMode,
+} from "./editor/visual/mode";
 import type {
   AssetSummary,
   DocumentPayload,
@@ -77,7 +98,7 @@ import {
   type WorkspaceUiState,
 } from "./workspace/uiState";
 
-type WorkspaceMode = "edit" | "split" | "preview";
+type WorkspaceMode = WorkspaceEditorMode;
 type SaveState =
   "loading" | "saved" | "unsaved" | "saving" | "failed" | "conflict";
 type MainPanel = "editor" | "settings" | "build";
@@ -109,13 +130,19 @@ type PendingGuardedAction =
   | { kind: "create-project"; title: string; slug: string }
   | { kind: "delete-project"; projectSlug: string };
 
-const MODE_STORAGE_KEY = "lorendoc.editor.mode";
 const SIDEBAR_STORAGE_KEY = "lorendoc.sidebar.width";
 const SPLIT_STORAGE_KEY = "lorendoc.split.ratio";
 const MAX_PAGE_DEPTH = 16;
+const EDITOR_MODES: WorkspaceMode[] = [
+  "visual",
+  "source",
+  "split",
+  "preview",
+];
 
 export function App() {
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
+  const draftContentRef = useRef("");
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
   const projectLoadTokenRef = useRef(0);
@@ -138,12 +165,28 @@ export function App() {
   const [draftContent, setDraftContent] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("loading");
   const [statusMessage, setStatusMessage] = useState("Loading workspace...");
-  const [mode, setMode] = useState<WorkspaceMode>(() => {
-    const stored = window.localStorage.getItem(MODE_STORAGE_KEY);
-    return stored === "edit" || stored === "split" || stored === "preview"
-      ? stored
-      : "split";
+  const [mode, setMode] = useState<WorkspaceMode>(() =>
+    loadEditorModePreference(),
+  );
+  const [themePreference, setThemePreference] =
+    useState<EditorThemePreference>(() => loadEditorThemePreference());
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [imageInsertMenuOpen, setImageInsertMenuOpen] = useState(false);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
+  const [assetPickerQuery, setAssetPickerQuery] = useState("");
+  const [activeFormats, setActiveFormats] = useState<FormatActiveState>({
+    strong: false,
+    emphasis: false,
+    strikethrough: false,
+    inlineCode: false,
+    heading: null,
+    bulletList: false,
+    orderedList: false,
+    taskList: false,
+    blockquote: false,
   });
+  const resolvedTheme: EditorTheme = resolveEditorTheme(themePreference);
+  const [buildUnsavedPromptOpen, setBuildUnsavedPromptOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const stored = Number(
       window.localStorage.getItem(SIDEBAR_STORAGE_KEY) ?? "288",
@@ -204,13 +247,18 @@ export function App() {
   const [importPreview, setImportPreview] =
     useState<ImportValidatePayload | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [insertTableMenuOpen, setInsertTableMenuOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+  const imageInsertMenuRef = useRef<HTMLDivElement | null>(null);
 
   const hasUnsavedChanges =
     selectedDocument !== null && draftContent !== selectedDocument.content;
+  const activeMode: WorkspaceMode = mode;
 
   projectIdRef.current = projectId;
   selectedDocumentIdRef.current = selectedDocumentId;
   hasUnsavedChangesRef.current = hasUnsavedChanges;
+  draftContentRef.current = draftContent;
 
   function persistWorkspaceState(next: WorkspaceUiState): void {
     workspaceStateRef.current = next;
@@ -321,8 +369,47 @@ export function App() {
   );
 
   useEffect(() => {
-    window.localStorage.setItem(MODE_STORAGE_KEY, mode);
+    saveEditorModePreference(mode);
   }, [mode]);
+
+  function flushActiveEditor(): string {
+    const view = editorRef.current;
+    if (view !== null) {
+      const markdown = view.getMarkdown();
+      draftContentRef.current = markdown;
+      if (selectedDocument !== null) {
+        hasUnsavedChangesRef.current = markdown !== selectedDocument.content;
+      }
+      if (markdown !== draftContent) {
+        setDraftContent(markdown);
+        if (selectedDocument !== null) {
+          setSaveState(
+            markdown === selectedDocument.content ? "saved" : "unsaved",
+          );
+        }
+      }
+      return markdown;
+    }
+    return draftContentRef.current;
+  }
+
+  function requestModeChange(nextMode: WorkspaceMode): void {
+    flushActiveEditor();
+    setShowAssets(false);
+    setMainPanel("editor");
+    setMode(nextMode);
+  }
+
+  function resolveImageSrc(markdownSrc: string): string {
+    if (projectId === null) {
+      return markdownSrc;
+    }
+    const fileName = markdownSrc.split("/").pop();
+    if (fileName === undefined || fileName.length === 0) {
+      return markdownSrc;
+    }
+    return assetFileUrl(projectId, fileName);
+  }
 
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarWidth));
@@ -331,6 +418,77 @@ export function App() {
   useEffect(() => {
     window.localStorage.setItem(SPLIT_STORAGE_KEY, String(splitRatio));
   }, [splitRatio]);
+
+  useEffect(() => {
+    const applyResolved = (): void => {
+      applyEditorTheme(resolveEditorTheme(themePreference, systemPrefersDark()));
+    };
+    applyResolved();
+    if (themePreference !== "system") {
+      return undefined;
+    }
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (): void => {
+      applyResolved();
+    };
+    media.addEventListener("change", onChange);
+    return () => {
+      media.removeEventListener("change", onChange);
+    };
+  }, [themePreference]);
+
+  useEffect(() => {
+    return () => {
+      clearEditorTheme();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!themeMenuOpen && !imageInsertMenuOpen) {
+      return undefined;
+    }
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) {
+        return;
+      }
+      if (
+        themeMenuOpen &&
+        themeMenuRef.current !== null &&
+        !themeMenuRef.current.contains(target)
+      ) {
+        setThemeMenuOpen(false);
+      }
+      if (
+        imageInsertMenuOpen &&
+        imageInsertMenuRef.current !== null &&
+        !imageInsertMenuRef.current.contains(target)
+      ) {
+        setImageInsertMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [themeMenuOpen, imageInsertMenuOpen]);
+
+  useEffect(() => {
+    if (activeMode === "preview" || selectedDocument === null) {
+      return undefined;
+    }
+    const syncFormats = (): void => {
+      const next = editorRef.current?.getActiveFormats();
+      if (next !== undefined) {
+        setActiveFormats(next);
+      }
+    };
+    syncFormats();
+    const timer = window.setInterval(syncFormats, 250);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeMode, selectedDocument, draftContent, cursor]);
 
   const draftCreateSessionKey =
     draftCreate === null
@@ -771,7 +929,13 @@ export function App() {
       return;
     }
 
-    if (hasUnsavedChanges) {
+    try {
+      flushActiveEditor();
+    } catch {
+      return;
+    }
+
+    if (hasUnsavedChangesRef.current) {
       queueGuardedAction({ kind: "open", documentId });
       return;
     }
@@ -855,6 +1019,11 @@ export function App() {
   }
 
   function requestViewDocumentation(): void {
+    try {
+      flushActiveEditor();
+    } catch {
+      return;
+    }
     const href = buildCurrentViewerHref();
     if (href === null) {
       return;
@@ -890,6 +1059,11 @@ export function App() {
 
   function openBuildWorkspace(): void {
     if (projectId === null) {
+      return;
+    }
+    try {
+      flushActiveEditor();
+    } catch {
       return;
     }
     setShowAssets(false);
@@ -930,8 +1104,24 @@ export function App() {
     }
   }
 
-  async function runProjectBuild(): Promise<void> {
+  async function runProjectBuild(options?: {
+    skipUnsavedPrompt?: boolean;
+  }): Promise<void> {
     if (projectId === null || buildPhase === "building") {
+      return;
+    }
+
+    try {
+      flushActiveEditor();
+    } catch {
+      return;
+    }
+
+    if (
+      hasUnsavedChangesRef.current &&
+      options?.skipUnsavedPrompt !== true
+    ) {
+      setBuildUnsavedPromptOpen(true);
       return;
     }
 
@@ -982,6 +1172,25 @@ export function App() {
       setStatusMessage(getErrorMessage(error));
       await refreshBuildStatus().catch(() => undefined);
     }
+  }
+
+  async function confirmBuildUnsaved(
+    decision: "save" | "saved" | "cancel",
+  ): Promise<void> {
+    if (decision === "cancel") {
+      setBuildUnsavedPromptOpen(false);
+      return;
+    }
+
+    if (decision === "save") {
+      const saved = await handleSave();
+      if (!saved) {
+        return;
+      }
+    }
+
+    setBuildUnsavedPromptOpen(false);
+    await runProjectBuild({ skipUnsavedPrompt: true });
   }
 
   function openBuildPreview(): void {
@@ -1112,8 +1321,17 @@ export function App() {
       return false;
     }
 
+    let content: string;
+    try {
+      content = flushActiveEditor();
+    } catch {
+      setSaveState("failed");
+      return false;
+    }
+
     const canRetry = saveState === "failed" || saveState === "conflict";
-    if (!hasUnsavedChanges && !canRetry) {
+    const dirty = content !== selectedDocument.content;
+    if (!dirty && !canRetry) {
       return false;
     }
 
@@ -1124,11 +1342,12 @@ export function App() {
       const saved = await saveDocument(
         projectId,
         selectedDocument.id,
-        draftContent,
+        content,
         selectedDocument.revision,
       );
       setSelectedDocument(saved);
       setDraftContent(saved.content);
+      draftContentRef.current = saved.content;
       setSaveState("saved");
       setStatusMessage("All changes saved.");
       return true;
@@ -1146,6 +1365,42 @@ export function App() {
       return false;
     }
   }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const isSave =
+        (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s";
+      if (!isSave) {
+        return;
+      }
+
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        const inDialog = target.closest(
+          'dialog, [role="dialog"], .modal, .project-settings, .build-export-workspace',
+        );
+        if (
+          inDialog !== null &&
+          (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")
+        ) {
+          return;
+        }
+      }
+
+      if (mainPanel !== "editor" || selectedDocument === null) {
+        return;
+      }
+
+      event.preventDefault();
+      void handleSave();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  });
 
   function handleCreateProject(input: { title: string; slug: string }): void {
     if (creatingProject) {
@@ -1531,6 +1786,12 @@ export function App() {
     });
   }
 
+  function insertMarkdownSnippet(markdown: string): void {
+    editorRef.current?.insertImage(
+      markdown.endsWith("\n") ? markdown : `${markdown}\n`,
+    );
+  }
+
   async function handleAssetUpload(file: File): Promise<void> {
     if (projectId === null) {
       return;
@@ -1540,7 +1801,7 @@ export function App() {
     await refreshProjectData(projectId);
 
     if (result.markdown !== undefined) {
-      editorRef.current?.insertImage(`${result.markdown}\n`);
+      insertMarkdownSnippet(result.markdown);
     }
   }
 
@@ -1549,7 +1810,7 @@ export function App() {
       return;
     }
 
-    editorRef.current?.insertImage(`![](../assets/images/${asset.name})`);
+    insertMarkdownSnippet(`![](../assets/images/${asset.name})`);
   }
 
   async function handleCopyAsset(asset: AssetSummary): Promise<void> {
@@ -1721,6 +1982,36 @@ export function App() {
     );
   }
 
+  function preserveToolbarSelection(event: ReactMouseEvent): void {
+    event.preventDefault();
+  }
+
+  function chooseTheme(next: EditorThemePreference): void {
+    setThemePreference(next);
+    saveEditorThemePreference(next);
+    setThemeMenuOpen(false);
+  }
+
+  function insertImageFromUrl(): void {
+    const url = window.prompt("Image URL", "https://");
+    if (url === null) {
+      return;
+    }
+    const trimmed = url.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    editorRef.current?.insertImage(`![Image](${trimmed})`);
+  }
+
+  const filteredAssets = assets.filter((asset) => {
+    const query = assetPickerQuery.trim().toLowerCase();
+    if (query.length === 0) {
+      return true;
+    }
+    return asset.name.toLowerCase().includes(query);
+  });
+
   return (
     <main
       className="workspace-shell"
@@ -1743,6 +2034,135 @@ export function App() {
           event.target.value = "";
         }}
       />
+      <header className="app-header">
+        <div className="app-header-start">
+          <span className="logo-mark" aria-hidden="true">
+            L
+          </span>
+          <span className="brand-name">Lorendoc</span>
+        </div>
+        <div className="app-header-center">
+          <div
+            className="mode-switch"
+            role="tablist"
+            aria-label="Editor modes"
+          >
+            {EDITOR_MODES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={
+                  mainPanel === "editor" && activeMode === item
+                    ? "is-active"
+                    : undefined
+                }
+                onClick={() => {
+                  requestModeChange(item);
+                }}
+              >
+                {modeLabel(item)}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="ghost-button"
+            disabled={projectId === null}
+            onClick={() => {
+              requestViewDocumentation();
+            }}
+          >
+            View documentation
+          </button>
+        </div>
+        <div className="app-header-end">
+          <button
+            type="button"
+            className={`build-header-button${
+              mainPanel === "build" ? " is-active" : ""
+            }`}
+            disabled={projectId === null}
+            onClick={() => {
+              openBuildWorkspace();
+            }}
+          >
+            <CubeHeaderIcon /> Build & Export
+          </button>
+          <div className="theme-menu" ref={themeMenuRef}>
+            <button
+              type="button"
+              className="theme-toggle-button"
+              aria-label="Theme"
+              aria-haspopup="menu"
+              aria-expanded={themeMenuOpen}
+              title="Theme"
+              onClick={() => {
+                setThemeMenuOpen((open) => !open);
+              }}
+            >
+              {resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />}
+            </button>
+            {themeMenuOpen ? (
+              <div className="ld-menu theme-dropdown" role="menu">
+                <button
+                  type="button"
+                  className="ld-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    chooseTheme("light");
+                  }}
+                >
+                  <span className="ld-menu-icon" aria-hidden="true">
+                    <SunIcon />
+                  </span>
+                  <span className="ld-menu-label">Light</span>
+                  {themePreference === "light" ? (
+                    <span className="ld-menu-check" aria-hidden="true">
+                      <CheckIcon />
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="ld-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    chooseTheme("dark");
+                  }}
+                >
+                  <span className="ld-menu-icon" aria-hidden="true">
+                    <MoonIcon />
+                  </span>
+                  <span className="ld-menu-label">Dark</span>
+                  {themePreference === "dark" ? (
+                    <span className="ld-menu-check" aria-hidden="true">
+                      <CheckIcon />
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="ld-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    chooseTheme("system");
+                  }}
+                >
+                  <span className="ld-menu-icon" aria-hidden="true">
+                    <MonitorIcon />
+                  </span>
+                  <span className="ld-menu-label">System</span>
+                  {themePreference === "system" ? (
+                    <span className="ld-menu-check" aria-hidden="true">
+                      <CheckIcon />
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </header>
       <div className="workspace-main">
         <aside
           className="sidebar"
@@ -1848,6 +2268,11 @@ export function App() {
               type="button"
               className={`resource-item ${showAssets ? "is-active" : ""}`}
               onClick={() => {
+                try {
+                  flushActiveEditor();
+                } catch {
+                  return;
+                }
                 setMainPanel("editor");
                 setShowAssets((current) => !current);
               }}
@@ -1859,6 +2284,11 @@ export function App() {
               type="button"
               className={`resource-item ${mainPanel === "settings" ? "is-active" : ""}`}
               onClick={() => {
+                try {
+                  flushActiveEditor();
+                } catch {
+                  return;
+                }
                 setShowAssets(false);
                 setSettingsError(null);
                 setMainPanel("settings");
@@ -1886,65 +2316,6 @@ export function App() {
         </aside>
 
         <section className="editor-section">
-          <header className="app-header">
-            <div className="app-header-start">
-              <span className="logo-mark" aria-hidden="true">
-                L
-              </span>
-              <span className="brand-name">Lorendoc</span>
-            </div>
-            <div className="app-header-center">
-              <div
-                className="mode-switch"
-                role="tablist"
-                aria-label="Editor modes"
-              >
-                {(["edit", "split", "preview"] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={
-                      mainPanel === "editor" && mode === item
-                        ? "is-active"
-                        : undefined
-                    }
-                    onClick={() => {
-                      setShowAssets(false);
-                      setMainPanel("editor");
-                      setMode(item);
-                    }}
-                  >
-                    {item.charAt(0).toUpperCase()}
-                    {item.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="ghost-button"
-                disabled={projectId === null}
-                onClick={() => {
-                  requestViewDocumentation();
-                }}
-              >
-                View documentation
-              </button>
-            </div>
-            <div className="app-header-end">
-              <button
-                type="button"
-                className={`build-header-button${
-                  mainPanel === "build" ? " is-active" : ""
-                }`}
-                disabled={projectId === null}
-                onClick={() => {
-                  openBuildWorkspace();
-                }}
-              >
-                <CubeHeaderIcon /> Build & Export
-              </button>
-            </div>
-          </header>
           {mainPanel === "build" ? (
             <BuildExportPanel
               projectTitle={project?.title ?? "Project"}
@@ -2047,124 +2418,267 @@ export function App() {
                   </button>
                 </div>
               </div>
-              <div className="toolbar" aria-label="Formatting toolbar">
-                <button
-                  type="button"
-                  title="Heading"
-                  onClick={() => applyBlock("# ", "Heading")}
-                >
-                  H1
-                </button>
-                <button
-                  type="button"
-                  title="Bold"
-                  onClick={() => applyInline("**")}
-                >
-                  B
-                </button>
-                <button
-                  type="button"
-                  title="Italic"
-                  onClick={() => applyInline("*")}
-                >
-                  I
-                </button>
-                <button
-                  type="button"
-                  title="Strikethrough"
-                  onClick={() => applyInline("~~")}
-                >
-                  S
-                </button>
-                <span className="toolbar-divider" />
-                <button
-                  type="button"
-                  title="Bullet list"
-                  onClick={() => applyBlock("- ", "List item")}
-                >
-                  •
-                </button>
-                <button
-                  type="button"
-                  title="Ordered list"
-                  onClick={() => applyBlock("1. ", "List item")}
-                >
-                  1.
-                </button>
-                <button
-                  type="button"
-                  title="Task list"
-                  onClick={() => applyBlock("- [ ] ", "Task item")}
-                >
-                  ☑
-                </button>
-                <span className="toolbar-divider" />
-                <button
-                  type="button"
-                  title="Link"
-                  onClick={() => applyInline("[", "](https://example.com)")}
-                >
-                  🔗
-                </button>
-                <button
-                  type="button"
-                  title="Image"
-                  onClick={() => uploadInputRef.current?.click()}
-                >
-                  🖼
-                </button>
-                <button
-                  type="button"
-                  title="Inline code"
-                  onClick={() => applyInline("`")}
-                >
-                  {"</>"}
-                </button>
-                <button
-                  type="button"
-                  title="Code block"
-                  onClick={() =>
-                    editorRef.current?.insertText("```\ncode\n```\n")
-                  }
-                >
-                  ```
-                </button>
-                <button
-                  type="button"
-                  title="Quote"
-                  onClick={() => applyBlock("> ", "Quote")}
-                >
-                  “
-                </button>
-                <button
-                  type="button"
-                  title="Horizontal rule"
-                  onClick={() => editorRef.current?.insertText("\n---\n")}
-                >
-                  —
-                </button>
-                <button
-                  type="button"
-                  title="Table"
-                  onClick={() =>
-                    editorRef.current?.insertText(
-                      "\n| Column | Column |\n| --- | --- |\n| Value | Value |\n",
-                    )
-                  }
-                >
-                  ⊞
-                </button>
-              </div>
+              {activeMode === "preview" ? null : (
+                <div className="toolbar" aria-label="Formatting toolbar">
+                  <button
+                    type="button"
+                    title="Undo (Ctrl/Cmd+Z)"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.undo()}
+                  >
+                    ↶
+                  </button>
+                  <button
+                    type="button"
+                    title="Redo (Ctrl/Cmd+Shift+Z)"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.redo()}
+                  >
+                    ↷
+                  </button>
+                  <span className="toolbar-divider" />
+                  <select
+                    className="toolbar-heading-select"
+                    aria-label="Paragraph style"
+                    title="Paragraph / Heading"
+                    value={
+                      activeFormats.heading === null
+                        ? "0"
+                        : String(activeFormats.heading)
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onChange={(event) => {
+                      editorRef.current?.setHeadingLevel(
+                        Number(event.target.value),
+                      );
+                    }}
+                  >
+                    <option value="0">Paragraph</option>
+                    <option value="1">Heading 1</option>
+                    <option value="2">Heading 2</option>
+                    <option value="3">Heading 3</option>
+                    <option value="4">Heading 4</option>
+                    <option value="5">Heading 5</option>
+                    <option value="6">Heading 6</option>
+                  </select>
+                  <button
+                    type="button"
+                    title="Bold (Ctrl/Cmd+B)"
+                    className={activeFormats.strong ? "is-active" : undefined}
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("**")}
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    title="Italic (Ctrl/Cmd+I)"
+                    className={activeFormats.emphasis ? "is-active" : undefined}
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("*")}
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    title="Strikethrough (Ctrl/Cmd+Shift+X)"
+                    className={
+                      activeFormats.strikethrough ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("~~")}
+                  >
+                    S
+                  </button>
+                  <span className="toolbar-divider" />
+                  <button
+                    type="button"
+                    title="Bullet list"
+                    className={
+                      activeFormats.bulletList && !activeFormats.taskList
+                        ? "is-active"
+                        : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("- ", "List item")}
+                  >
+                    •
+                  </button>
+                  <button
+                    type="button"
+                    title="Ordered list"
+                    className={
+                      activeFormats.orderedList ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("1. ", "List item")}
+                  >
+                    1.
+                  </button>
+                  <button
+                    type="button"
+                    title="Task list"
+                    className={activeFormats.taskList ? "is-active" : undefined}
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("- [ ] ", "Task item")}
+                  >
+                    ☑
+                  </button>
+                  <span className="toolbar-divider" />
+                  <button
+                    type="button"
+                    title="Link"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("[", "](https://example.com)")}
+                  >
+                    🔗
+                  </button>
+                  <span
+                    className="toolbar-table-wrap"
+                    ref={imageInsertMenuRef}
+                  >
+                    <button
+                      type="button"
+                      title="Image"
+                      aria-expanded={imageInsertMenuOpen}
+                      aria-haspopup="menu"
+                      onMouseDown={preserveToolbarSelection}
+                      onClick={() => {
+                        setImageInsertMenuOpen((open) => !open);
+                      }}
+                    >
+                      🖼
+                    </button>
+                    {imageInsertMenuOpen ? (
+                      <div className="ld-menu image-insert-menu" role="menu">
+                        <button
+                          type="button"
+                          className="ld-menu-item"
+                          role="menuitem"
+                          onMouseDown={preserveToolbarSelection}
+                          onClick={() => {
+                            setImageInsertMenuOpen(false);
+                            uploadInputRef.current?.click();
+                          }}
+                        >
+                          <span className="ld-menu-icon" aria-hidden="true">
+                            <UploadIcon />
+                          </span>
+                          <span className="ld-menu-label">Upload image</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ld-menu-item"
+                          role="menuitem"
+                          onMouseDown={preserveToolbarSelection}
+                          onClick={() => {
+                            setImageInsertMenuOpen(false);
+                            setAssetPickerQuery("");
+                            setAssetPickerOpen(true);
+                            setShowAssets(false);
+                          }}
+                        >
+                          <span className="ld-menu-icon" aria-hidden="true">
+                            <ImagesIcon />
+                          </span>
+                          <span className="ld-menu-label">
+                            Choose from assets
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ld-menu-item"
+                          role="menuitem"
+                          onMouseDown={preserveToolbarSelection}
+                          onClick={() => {
+                            setImageInsertMenuOpen(false);
+                            insertImageFromUrl();
+                          }}
+                        >
+                          <span className="ld-menu-icon" aria-hidden="true">
+                            <LinkIcon />
+                          </span>
+                          <span className="ld-menu-label">Insert from URL</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </span>
+                  <button
+                    type="button"
+                    title="Inline code"
+                    className={
+                      activeFormats.inlineCode ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("`")}
+                  >
+                    {"</>"}
+                  </button>
+                  <button
+                    type="button"
+                    title="Code block"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.insertCodeBlock()}
+                  >
+                    ```
+                  </button>
+                  <button
+                    type="button"
+                    title="Quote"
+                    className={
+                      activeFormats.blockquote ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("> ", "Quote")}
+                  >
+                    “
+                  </button>
+                  <button
+                    type="button"
+                    title="Horizontal rule"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.insertHorizontalRule()}
+                  >
+                    —
+                  </button>
+                  <span className="toolbar-table-wrap">
+                    <button
+                      type="button"
+                      title="Table"
+                      aria-expanded={insertTableMenuOpen}
+                      aria-haspopup="dialog"
+                      onMouseDown={preserveToolbarSelection}
+                      onClick={() =>
+                        setInsertTableMenuOpen((open) => !open)
+                      }
+                    >
+                      ⊞
+                    </button>
+                    <InsertTableMenu
+                      open={insertTableMenuOpen}
+                      onClose={() => setInsertTableMenuOpen(false)}
+                      onInsert={(rows, cols) => {
+                        editorRef.current?.insertTable(rows, cols);
+                      }}
+                    />
+                  </span>
+                </div>
+              )}
               <div
-                className={`editor-layout mode-${mode}`}
+                className={`editor-layout mode-${activeMode}`}
                 style={{ ["--split-ratio" as string]: String(splitRatio) }}
               >
                 <section className="editor-pane">
                   <MarkdownEditor
+                    key={`${projectId ?? ""}:${selectedDocumentId ?? ""}:${selectedDocument.revision}`}
                     ref={editorRef}
                     value={draftContent}
+                    presentation={
+                      activeMode === "visual" ? "visual" : "source"
+                    }
                     onChange={(nextValue) => {
                       setDraftContent(nextValue);
+                      draftContentRef.current = nextValue;
                       setSaveState(
                         nextValue === selectedDocument.content
                           ? "saved"
@@ -2175,8 +2689,9 @@ export function App() {
                     onImageDrop={async (file) => {
                       await handleAssetUpload(file);
                     }}
+                    resolveImageSrc={resolveImageSrc}
                   />
-                  {mode === "split" ? (
+                  {activeMode === "split" ? (
                     <div className="editor-footer">
                       <label className="range-control compact-range">
                         Split
@@ -2201,7 +2716,9 @@ export function App() {
                     content={draftContent}
                     projectSlug={projectId}
                     pageId={selectedDocumentId}
-                    visible={mode !== "edit"}
+                    visible={
+                      activeMode === "split" || activeMode === "preview"
+                    }
                     onPageLink={(documentId, fragment) =>
                       void handlePreviewPageLink(documentId, fragment)
                     }
@@ -2279,7 +2796,9 @@ export function App() {
       <footer className="status-bar">
         <span className="status-left">{statusMessage}</span>
         <span className="status-right">
-          Ln {cursor.line} · Markdown · UTF-8 · {lineCount} lines
+          {activeMode === "visual"
+            ? `Visual · Markdown · UTF-8 · ${String(lineCount)} lines`
+            : `Ln ${String(cursor.line)} · Markdown · UTF-8 · ${String(lineCount)} lines`}
         </span>
       </footer>
 
@@ -2343,6 +2862,107 @@ export function App() {
               </button>
             </div>
           </section>
+        </div>
+      ) : null}
+
+      {buildUnsavedPromptOpen ? (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="dialog-card" role="dialog" aria-modal="true">
+            <h2>Unsaved changes</h2>
+            <p>
+              Build and export use the last saved project. Save before building,
+              or build the last saved version.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void confirmBuildUnsaved("save")}
+              >
+                Save and build
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmBuildUnsaved("saved")}
+              >
+                Build saved version
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmBuildUnsaved("cancel")}
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {assetPickerOpen ? (
+        <div
+          className="dialog-backdrop"
+          role="presentation"
+          onClick={() => {
+            setAssetPickerOpen(false);
+          }}
+        >
+          <div
+            className="dialog-card asset-picker-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose from assets"
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
+          >
+            <div className="asset-picker-header">
+              <strong>Choose from assets</strong>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Close asset picker"
+                onClick={() => {
+                  setAssetPickerOpen(false);
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <input
+              className="asset-picker-search"
+              type="search"
+              placeholder="Search images…"
+              value={assetPickerQuery}
+              onChange={(event) => {
+                setAssetPickerQuery(event.target.value);
+              }}
+              autoFocus
+            />
+            <div className="asset-picker-grid">
+              {filteredAssets.length === 0 ? (
+                <p className="placeholder-copy">No matching images.</p>
+              ) : (
+                filteredAssets.map((asset) => (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    className="asset-picker-item"
+                    title={asset.name}
+                    onClick={() => {
+                      handleInsertAsset(asset);
+                      setAssetPickerOpen(false);
+                    }}
+                  >
+                    <img
+                      alt={asset.name}
+                      src={assetFileUrl(projectId ?? "", asset.id)}
+                    />
+                    <span>{asset.name}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -2683,7 +3303,7 @@ function PageRow({
           </button>
           {menuOpenId === page.id ? (
             <div
-              className="context-menu"
+              className="context-menu ld-menu"
               onClick={(event) => event.stopPropagation()}
             >
               <button
@@ -2983,6 +3603,175 @@ function CubeHeaderIcon() {
         stroke="currentColor"
         strokeWidth="1.75"
         strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.75" />
+      <path
+        d="M12 2.5v2.25M12 19.25V21.5M4.75 4.75l1.6 1.6M17.65 17.65l1.6 1.6M2.5 12h2.25M19.25 12H21.5M4.75 19.25l1.6-1.6M17.65 6.35l1.6-1.6"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M20.5 14.3A7.8 7.8 0 0 1 9.7 3.5 8.5 8.5 0 1 0 20.5 14.3Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function MonitorIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect
+        x="3"
+        y="4"
+        width="18"
+        height="12"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      />
+      <path
+        d="M8 20h8M12 16v4"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M5 12.5 10 17l9-10"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M12 16V5M8 9l4-4 4 4M5 19h14"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ImagesIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect
+        x="3"
+        y="5"
+        width="18"
+        height="14"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      />
+      <circle cx="9" cy="10" r="1.5" fill="currentColor" />
+      <path
+        d="m7 17 4-4 3 3 2-2 3 3"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function LinkIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 1 0-7.07-7.07L10 5.93"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      <path
+        d="M14 11a5 5 0 0 0-7.07 0L5.52 12.4a5 5 0 0 0 7.07 7.07L14 18.07"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
       />
     </svg>
   );
