@@ -182,16 +182,24 @@ html[data-theme="light"] .viewer {
 }
 
 .viewer-theme-button {
-  display: grid;
-  width: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 3.125rem;
   height: 2rem;
-  place-items: center;
   padding: 0;
   border: 1px solid var(--viewer-border);
   border-radius: 0.45rem;
   background: var(--viewer-bg);
   color: var(--viewer-text);
   cursor: pointer;
+}
+
+.viewer-theme-button[data-resolved-theme="dark"] .viewer-sun,
+.viewer-theme-button[data-resolved-theme="light"] .viewer-moon,
+.viewer-theme-option[aria-checked="false"] .viewer-theme-check {
+  display: none;
 }
 
 .viewer-theme-button:hover {

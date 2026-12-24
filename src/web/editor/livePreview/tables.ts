@@ -1,9 +1,11 @@
+import { isolateHistory } from "@codemirror/commands";
 import { StateEffect, StateField } from "@codemirror/state";
 import { WidgetType, type EditorView } from "@codemirror/view";
 
 import { MENU_ICONS } from "../ui/menu";
-import { renderInlineMarkdown, wrapInlineMarkdown } from "./cellInline";
-import { setFocusedTableCell } from "./tableFocus";
+import { renderInlineMarkdown } from "./cellInline";
+import { inlineEdit } from "../commands/inline";
+import { getFocusedTableCell, setFocusedTableCell } from "./tableFocus";
 import {
   applyTsvPaste,
   createEmptyTable,
@@ -101,7 +103,7 @@ export function tryParseTable(
   }
   const header = splitRow(headerLine.text);
   const sepCells = splitRow(sepLine.text);
-  if (header.length === 0 || sepCells.length === 0) {
+  if (header.length === 0 || sepCells.length !== header.length) {
     return null;
   }
   if (!sepCells.every((cell) => /^:?-+:?$/u.test(cell.trim()))) {
@@ -128,7 +130,9 @@ export function tryParseTable(
 }
 
 function escapeCell(value: string): string {
-  return value.replace(/\|/gu, "\\|");
+  return value.replace(/(\\*)\|/gu, (match, slashes: string) =>
+    slashes.length % 2 === 0 ? slashes + "\\|" : match,
+  );
 }
 
 function alignmentSep(alignment: ColumnAlignment): string {
@@ -186,10 +190,7 @@ export const tableSourceField = StateField.define<number | null>({
         return effect.value;
       }
     }
-    if (transaction.docChanged) {
-      return null;
-    }
-    return value;
+    return value === null ? null : transaction.changes.mapPos(value);
   },
 });
 
@@ -269,6 +270,22 @@ function menuItem(
   return button;
 }
 
+// Reuse the focused contentEditable only for its own synchronous edit.
+const editingTables = new WeakMap<HTMLElement, ParsedTable>();
+const tableObservers = new WeakMap<HTMLElement, ResizeObserver>();
+
+function cellSelection(el: HTMLElement): { from: number; to: number } | null {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!el.contains(range.commonAncestorContainer)) return null;
+  const prefix = document.createRange();
+  prefix.selectNodeContents(el);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  const from = prefix.toString().length;
+  return { from, to: from + range.toString().length };
+}
+
 export class TableWidget extends WidgetType {
   constructor(
     readonly table: ParsedTable,
@@ -285,7 +302,22 @@ export class TableWidget extends WidgetType {
     );
   }
 
+  override updateDOM(dom: HTMLElement): boolean {
+    const pending = editingTables.get(dom);
+    // The parser trims cell padding, including a space just typed by the user.
+    return pending?.from === this.table.from && pending.to === this.table.to;
+  }
+
+  override destroy(dom: HTMLElement): void {
+    tableObservers.get(dom)?.disconnect();
+    tableObservers.delete(dom);
+    if (getFocusedTableCell()?.element.closest(".cm-md-table-wrap") === dom) {
+      setFocusedTableCell(null);
+    }
+  }
+
   override toDOM(view: EditorView): HTMLElement {
+    let table = this.table;
     const wrap = document.createElement("div");
     wrap.className = "cm-md-table-wrap";
     wrap.contentEditable = "false";
@@ -297,7 +329,6 @@ export class TableWidget extends WidgetType {
 
     const colHandles = document.createElement("div");
     colHandles.className = "cm-md-table-col-handles";
-    colHandles.style.gridTemplateColumns = `repeat(${String(this.table.header.length)}, minmax(4rem, 1fr))`;
 
     const rowHandles = document.createElement("div");
     rowHandles.className = "cm-md-table-row-handles";
@@ -309,24 +340,36 @@ export class TableWidget extends WidgetType {
     let selectedCol: number | null = null;
     let selectedRow: number | null = null;
     let activeCell: CellRef | null = null;
+    let startCellHistory = true;
 
     const model = (): TableModel => ({
-      header: [...this.table.header],
-      alignments: [...this.table.alignments],
-      rows: this.table.rows.map((row) => [...row]),
+      header: [...table.header],
+      alignments: [...table.alignments],
+      rows: table.rows.map((row) => [...row]),
     });
 
-    const applyModel = (next: TableModel | null): void => {
-      if (next === null) {
+    const applyModel = (next: TableModel | null, editing = false): void => {
+      if (next === null || !view.dom.contains(wrap)) {
         return;
       }
       const insert = serializeTable(next);
-      if (insert === serializeTable(this.table)) {
+      if (insert === serializeTable(table)) {
         return;
       }
-      view.dispatch({
-        changes: { from: this.table.from, to: this.table.to, insert },
-      });
+      const { from, to } = table;
+      if (editing) {
+        table = { ...next, from, to: from + insert.length };
+        editingTables.set(wrap, table);
+      }
+      try {
+        view.dispatch({
+          changes: { from, to, insert },
+          annotations: startCellHistory || !editing ? [isolateHistory.of("before")] : [],
+        });
+        startCellHistory = false;
+      } finally {
+        editingTables.delete(wrap);
+      }
     };
 
     const highlight = (): void => {
@@ -364,9 +407,19 @@ export class TableWidget extends WidgetType {
       cell.markdown = cell.el.innerText.replace(/\n$/u, "");
     };
 
-    const showMarkdownDraft = (cell: CellRef): void => {
-      cell.el.replaceChildren();
-      cell.el.textContent = cell.markdown;
+    const showMarkdownDraft = (cell: CellRef, from?: number, to = from): void => {
+      if (cell.el.textContent !== cell.markdown || cell.el.childElementCount) {
+        cell.el.textContent = cell.markdown;
+      }
+      const text = cell.el.firstChild;
+      if (text && from !== undefined && to !== undefined) {
+        const range = document.createRange();
+        range.setStart(text, from);
+        range.setEnd(text, to);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
     };
 
     const showRendered = (cell: CellRef): void => {
@@ -375,6 +428,7 @@ export class TableWidget extends WidgetType {
     };
 
     const focusCell = (cell: CellRef): void => {
+      startCellHistory = true;
       if (activeCell !== null && activeCell !== cell) {
         syncDraftFromDom(activeCell);
         showRendered(activeCell);
@@ -395,9 +449,12 @@ export class TableWidget extends WidgetType {
         selection.addRange(range);
       }
       setFocusedTableCell({
+        element: cell.el,
         view,
         tableFrom: this.table.from,
-        tableTo: this.table.to,
+        get tableTo() {
+          return table.to;
+        },
         kind: cell.kind,
         row: cell.row,
         col: cell.col,
@@ -407,41 +464,35 @@ export class TableWidget extends WidgetType {
         },
         wrapSelection: (before, after = before) => {
           syncDraftFromDom(cell);
-          const sel = window.getSelection();
-          if (sel === null || sel.rangeCount === 0 || sel.toString().length === 0) {
-            cell.markdown = wrapInlineMarkdown(
-              cell.markdown,
-              0,
-              cell.markdown.length,
-              before,
-              after,
-            );
-          } else {
-            const selected = sel.toString();
-            const from = cell.markdown.indexOf(selected);
-            if (from >= 0) {
-              cell.markdown = wrapInlineMarkdown(
-                cell.markdown,
-                from,
-                from + selected.length,
-                before,
-                after,
-              );
-            } else {
-              cell.markdown = `${before}${cell.markdown || "text"}${after}`;
-            }
-          }
-          showMarkdownDraft(cell);
+          const range = cellSelection(cell.el);
+          const selected = range && range.from !== range.to;
+          const from = selected ? range.from : 0;
+          const to = selected ? range.to : cell.markdown.length;
+          const edit = inlineEdit(cell.markdown, from, to, before, after);
+          cell.markdown =
+            cell.markdown.slice(0, edit.from) + edit.insert + cell.markdown.slice(edit.to);
+          showMarkdownDraft(cell, edit.anchor, edit.head);
         },
-        insertText: (text) => {
+        captureInsertion: () => {
           syncDraftFromDom(cell);
-          cell.markdown = `${cell.markdown}${text}`;
-          showMarkdownDraft(cell);
+          const range = cellSelection(cell.el);
+          const value = cell.markdown;
+          const from = range?.from ?? value.length;
+          const to = range?.to ?? from;
+          return {
+            text: value.slice(from, to),
+            insert(markdown) {
+              if (!view.dom.contains(wrap) || cell.markdown !== value) return;
+              const next = value.slice(0, from) + markdown.trim() + value.slice(to);
+              applyModel(setCell(model(), cell.kind, cell.row, cell.col, next));
+            },
+          };
         },
         commit: () => {
           syncDraftFromDom(cell);
           applyModel(
             setCell(model(), cell.kind, cell.row, cell.col, cell.markdown),
+            true,
           );
         },
       });
@@ -460,6 +511,7 @@ export class TableWidget extends WidgetType {
           activeCell.col,
           activeCell.markdown,
         ),
+        true,
       );
     };
 
@@ -481,7 +533,7 @@ export class TableWidget extends WidgetType {
       menu.setAttribute("role", "menu");
       menu.dataset.tableFrom = String(this.table.from);
       for (const item of items) {
-        if ("kind" in item && item.kind === "separator") {
+        if ("kind" in item) {
           const sep = document.createElement("div");
           sep.className = "ld-menu-separator cm-md-table-menu-separator";
           sep.setAttribute("role", "separator");
@@ -684,7 +736,7 @@ export class TableWidget extends WidgetType {
           run: () => {
             const block = `${serializeTable(model())}\n\n${serializeTable(model())}`;
             view.dispatch({
-              changes: { from: this.table.from, to: this.table.to, insert: block },
+              changes: { from: table.from, to: table.to, insert: block },
             });
           },
         },
@@ -706,7 +758,7 @@ export class TableWidget extends WidgetType {
           danger: true,
           run: () => {
             view.dispatch({
-              changes: { from: this.table.from, to: this.table.to, insert: "" },
+              changes: { from: table.from, to: table.to, insert: "" },
             });
           },
         },
@@ -829,16 +881,36 @@ export class TableWidget extends WidgetType {
       el.addEventListener("focus", () => {
         focusCell(ref);
       });
+      el.addEventListener("input", commitActive);
       el.addEventListener("blur", () => {
         window.setTimeout(() => {
-          if (!wrap.contains(document.activeElement)) {
-            commitActive();
-            setFocusedTableCell(null);
+          if (view.dom.contains(wrap) && !wrap.contains(document.activeElement)) {
+            if (getFocusedTableCell()?.element === el) {
+              commitActive();
+              showRendered(ref);
+              activeCell = null;
+              highlight();
+              setFocusedTableCell(null);
+            }
             closeMenus(wrap);
           }
         }, 0);
       });
       el.addEventListener("keydown", (event) => {
+        const focused = getFocusedTableCell();
+        if ((event.ctrlKey || event.metaKey) && focused?.element === el) {
+          const key = event.key.toLowerCase();
+          const marker = event.shiftKey
+            ? key === "x" ? "~~" : undefined
+            : key === "b" ? "**" : key === "i" ? "*" : undefined;
+          if (marker) {
+            event.preventDefault();
+            event.stopPropagation();
+            focused.wrapSelection(marker);
+            focused.commit();
+            return;
+          }
+        }
         if (event.key === "Escape") {
           event.preventDefault();
           closeMenus(wrap);
@@ -853,18 +925,22 @@ export class TableWidget extends WidgetType {
           return;
         }
         if (event.key === "Tab") {
+          const index = cells.indexOf(ref);
+          if (event.shiftKey && index === 0) return;
           event.preventDefault();
           commitActive();
-          const index = cells.indexOf(ref);
           const nextIndex = event.shiftKey ? index - 1 : index + 1;
           const nextCell = cells[nextIndex];
           if (nextCell !== undefined) {
-            focusCell(nextCell);
+            nextCell.el.focus();
             return;
           }
           if (!event.shiftKey && nextIndex >= cells.length) {
             const next = insertRow(model(), this.table.rows.length - 1, "below");
             applyModel(next);
+            view.dom.querySelector<HTMLElement>(
+              `[data-table-from="${String(table.from)}"] td[data-row="${String(table.rows.length)}"][data-col="0"]`,
+            )?.focus();
           }
           return;
         }
@@ -935,6 +1011,20 @@ export class TableWidget extends WidgetType {
 
     chrome.append(colHandles, rowHandles, tableEl, addCol, addRow);
     wrap.append(chrome);
+
+    // Measure the browser's auto-sized tracks, including wrapped rows and images.
+    const columns = Array.from(headRow.children);
+    const rows = [headRow, ...Array.from(tbody.children)];
+    const observer = new ResizeObserver(() => {
+      colHandles.style.gridTemplateColumns = columns
+        .map((cell) => String(cell.getBoundingClientRect().width) + "px")
+        .join(" ");
+      rowHandles.style.gridTemplateRows = rows
+        .map((row) => String(row.getBoundingClientRect().height) + "px")
+        .join(" ");
+    });
+    for (const element of [...columns, ...rows]) observer.observe(element);
+    tableObservers.set(wrap, observer);
 
     wrap.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {

@@ -70,6 +70,11 @@ describe("viewer static rendering", () => {
     );
 
     expect(html).toContain("viewer-header");
+    expect(html).toContain("viewer-theme-dropdown");
+    expect(html).toContain('data-resolved-theme="dark"');
+    for (const value of ["system", "light", "dark"]) {
+      expect(html).toContain(`data-theme-value="${value}"`);
+    }
     expect(html).toContain("Documentation");
     expect(html).toContain("Installation");
     expect(html).toContain("On this page");

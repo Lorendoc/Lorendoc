@@ -18,6 +18,7 @@ function tokenize(source: string): InlineToken[] {
   while (remaining.length > 0) {
     const image = IMAGE_PATTERN.exec(remaining);
     const link = LINK_PATTERN.exec(remaining);
+    const combined = /\*\*\*([^*]+)\*\*\*/u.exec(remaining);
     const strong = /\*\*([^*]+)\*\*/u.exec(remaining);
     const strike = /~~([^~]+)~~/u.exec(remaining);
     const code = /`([^`]+)`/u.exec(remaining);
@@ -26,6 +27,7 @@ function tokenize(source: string): InlineToken[] {
     const candidates = [
       image ? { kind: "image" as const, match: image } : null,
       link ? { kind: "link" as const, match: link } : null,
+      combined ? { kind: "combined" as const, match: combined } : null,
       strong ? { kind: "strong" as const, match: strong } : null,
       strike ? { kind: "strike" as const, match: strike } : null,
       code ? { kind: "code" as const, match: code } : null,
@@ -58,6 +60,11 @@ function tokenize(source: string): InlineToken[] {
         type: "link",
         href: next.match[2] ?? "",
         children: tokenize(next.match[1] ?? ""),
+      });
+    } else if (next.kind === "combined") {
+      tokens.push({
+        type: "strong",
+        children: [{ type: "em", children: tokenize(next.match[1] ?? "") }],
       });
     } else if (next.kind === "code") {
       tokens.push({ type: "code", children: [{ type: "text", value: next.match[1] ?? "" }] });
@@ -131,18 +138,6 @@ export function renderInlineMarkdown(
     fragment.append(holder.firstChild);
   }
   return fragment;
-}
-
-export function wrapInlineMarkdown(
-  source: string,
-  from: number,
-  to: number,
-  before: string,
-  after: string,
-): string {
-  const selected = source.slice(from, to);
-  const inner = selected.length > 0 ? selected : "text";
-  return `${source.slice(0, from)}${before}${inner}${after}${source.slice(to)}`;
 }
 
 export function cellPlainText(markdown: string): string {

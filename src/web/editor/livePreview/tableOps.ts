@@ -42,7 +42,7 @@ export function createEmptyTable(cols: number, bodyRows: number): TableModel {
   const width = Math.max(1, Math.min(30, Math.floor(cols)));
   const rows = Math.max(0, Math.min(50, Math.floor(bodyRows)));
   return {
-    header: Array.from({ length: width }, (_, index) => `Column ${String(index + 1)}`),
+    header: emptyRow(width),
     alignments: Array.from({ length: width }, () => null),
     rows: Array.from({ length: rows }, () => emptyRow(width)),
   };
@@ -58,7 +58,7 @@ export function insertColumn(
   const clamped = Math.max(0, Math.min(base.header.length, at));
   const header = [...base.header];
   const alignments = [...base.alignments];
-  header.splice(clamped, 0, "Column");
+  header.splice(clamped, 0, "");
   alignments.splice(clamped, 0, null);
   return {
     header,

@@ -4,6 +4,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
 import { afterEach, describe, expect, it } from "vitest";
+import { requestCodeSourceEffect } from "../../src/web/editor/livePreview/codeBlockSource.ts";
 
 import {
   detectActiveFormats,
@@ -220,6 +221,34 @@ describe("stable WYSIWYG decorations", () => {
     });
     expect(hasTableWidget).toBe(false);
     expect(hasDoneButton).toBe(true);
+    for (const insert of ["x", "y"]) {
+      view.dispatch({ changes: { from: 2, insert } });
+      expect(view.dom.querySelector(".cm-md-table-done")).not.toBeNull();
+    }
+    view.dispatch({ effects: requestTableSourceEffect.of(null) });
+    expect(view.dom.querySelector("th")?.textContent).toBe("yxA");
+  });
+
+  it("keeps literal Markdown in fences and leaves the body selectable", () => {
+    const body = ["# example", "%% title", "| A | B |", "| --- | --- |", "- item"];
+    const view = createVisualView(["```md", ...body, "```"].join("\n"));
+    views.push(view);
+    expect(view.dom.querySelector(".cm-md-code-chrome")?.parentElement).toBe(view.contentDOM);
+    expect(view.dom.querySelector(".cm-md-table-wrap, .cm-md-h1, .cm-md-bullet")).toBeNull();
+    expect(Array.from(view.dom.querySelectorAll(".cm-md-code-body"), el => el.textContent)).toEqual(body);
+    view.dispatch({ effects: requestCodeSourceEffect.of(0) });
+    for (const insert of ["x", "y"]) {
+      view.dispatch({ changes: { from: 6, insert } });
+      expect(view.dom.querySelector(".cm-md-code-done")).not.toBeNull();
+      expect(view.dom.querySelector(".cm-md-code-chrome")).toBeNull();
+    }
+    view.dispatch({ effects: requestCodeSourceEffect.of(null) });
+    expect(view.dom.querySelector(".cm-md-code-body")?.textContent).toBe("yx# example");
+  });
+
+  it("does not turn a mismatched separator into a table", () => {
+    const doc = EditorState.create({ doc: "| A | B |\n| --- |" }).doc;
+    expect(tryParseTable(doc, 1)).toBeNull();
   });
 
   it("preserves br tags in the document buffer under visual decorations", () => {

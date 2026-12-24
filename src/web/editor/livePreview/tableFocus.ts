@@ -1,6 +1,12 @@
 import type { EditorView } from "@codemirror/view";
 
+export interface InsertionTarget {
+  text: string;
+  insert(markdown: string): void;
+}
+
 export type FocusedTableCell = {
+  element: HTMLElement;
   view: EditorView;
   tableFrom: number;
   tableTo: number;
@@ -10,7 +16,7 @@ export type FocusedTableCell = {
   getMarkdown: () => string;
   /** Apply inline wrap to current DOM selection inside the cell, update draft. */
   wrapSelection: (before: string, after?: string) => void;
-  insertText: (text: string) => void;
+  captureInsertion: () => InsertionTarget;
   commit: () => void;
 };
 

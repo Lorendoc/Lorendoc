@@ -4,8 +4,11 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  isolateHistory,
 } from "@codemirror/commands";
 import { search, searchKeymap } from "@codemirror/search";
+import { markdownLanguage } from "@codemirror/lang-markdown";
+import { syntaxTree } from "@codemirror/language";
 import {
   Compartment,
   EditorSelection,
@@ -13,7 +16,6 @@ import {
   type Extension,
 } from "@codemirror/state";
 import {
-  drawSelection,
   EditorView,
   keymap,
   type ViewUpdate,
@@ -40,7 +42,7 @@ import {
   undoEdit,
   wrapSelection,
 } from "./commands/format";
-import { getFocusedTableCell } from "./livePreview/tableFocus";
+import { getFocusedTableCell, type InsertionTarget } from "./livePreview/tableFocus";
 import {
   createMarkdownLanguage,
   type EditorPresentation,
@@ -54,9 +56,12 @@ export interface MarkdownEditorHandle {
   insertText(text: string): void;
   wrapSelection(before: string, after?: string): void;
   block(prefix: string, placeholderText?: string): void;
-  insertImage(markdown: string): void;
+  captureInsertion(): InsertionTarget | null;
   getSelectionText(): string;
   getMarkdown(): string;
+  removeEmptyLinks(): void;
+  markSaveBoundary(): void;
+  hasFocus(): boolean;
   focus(): void;
   undo(): void;
   redo(): void;
@@ -67,7 +72,31 @@ export interface MarkdownEditorHandle {
   getActiveFormats(): FormatActiveState;
 }
 
+export interface LinkTarget extends InsertionTarget {
+  insert(markdown: string): boolean;
+  url?: string;
+  originalLabel?: string;
+  originalDestination?: string;
+  titleSuffix?: string;
+  from?: number;
+}
+
+// A URL can occur in the label too. Only inspect the destination after "](".
+function inlineLink(node: ReturnType<typeof syntaxTree>["topNode"], source: string) {
+  const [, endLabel, open, close] = node.getChildren("LinkMark");
+  if (!endLabel || !open || !close) return null;
+  const destination = node.getChildren("URL").find((url) => url.from >= open.to);
+  const raw = destination ? source.slice(destination.from, destination.to) : "";
+  return {
+    originalLabel: source.slice(node.from + 1, endLabel.from),
+    originalDestination: raw,
+    url: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1).trim() : raw,
+    titleSuffix: destination ? source.slice(destination.to, close.from) : "",
+  };
+}
+
 interface MarkdownEditorProps {
+  onEditLink?(target: LinkTarget): void;
   value: string;
   presentation: EditorPresentation;
   onChange(value: string): void;
@@ -83,6 +112,7 @@ export const MarkdownEditor = forwardRef<
   {
     value,
     presentation,
+    onEditLink,
     onChange,
     onCursorChange,
     onImageDrop,
@@ -92,6 +122,7 @@ export const MarkdownEditor = forwardRef<
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<EditorView | null>(null);
+  const editedLinkRef = useRef<{ from: number; to: number; source: string } | null>(null);
   const onChangeRef = useRef(onChange);
   const onCursorRef = useRef(onCursorChange);
   const onImageDropRef = useRef(onImageDrop);
@@ -132,18 +163,25 @@ export const MarkdownEditor = forwardRef<
         applyBlockPrefix(view, prefix, placeholderText);
       }
     },
-    insertImage(markdownText) {
-      const focused = getFocusedTableCell();
-      if (focused !== null) {
-        const snippet = markdownText.trim();
-        focused.insertText(snippet.startsWith("!") ? snippet : snippet);
-        focused.commit();
-        return;
-      }
+    captureInsertion() {
       const view = editorRef.current;
-      if (view !== null) {
-        insertText(view, markdownText);
-      }
+      if (!view) return null;
+      const focused = getFocusedTableCell();
+      if (focused?.view === view) return focused.captureInsertion();
+      const { doc, selection } = view.state;
+      const { from, to } = selection.main;
+      return {
+        text: doc.sliceString(from, to),
+        insert(markdown) {
+          if (editorRef.current !== view || doc !== view.state.doc) return;
+          view.dispatch({
+            changes: { from, to, insert: markdown },
+            selection: { anchor: from + markdown.length },
+            scrollIntoView: true,
+          });
+          view.focus();
+        },
+      };
     },
     getSelectionText() {
       const view = editorRef.current;
@@ -156,6 +194,32 @@ export const MarkdownEditor = forwardRef<
     getMarkdown() {
       const view = editorRef.current;
       return view === null ? valueRef.current : getMarkdown(view);
+    },
+    removeEmptyLinks() {
+      const view = editorRef.current;
+      if (!view) return;
+      const source = view.state.doc.toString();
+      if (!source.includes("](")) return;
+      // Parse the full document, including content outside the rendered viewport.
+      // Images, escaped examples and code are not Markdown Link nodes.
+      const changes: { from: number; to: number; insert: string }[] = [];
+      markdownLanguage.parser.parse(source).iterate({
+        enter({ name, from, to, node }) {
+          if (name !== "Link") return;
+          const link = inlineLink(node, source);
+          if (link && (!link.originalLabel.trim() || !link.url)) {
+            changes.push({ from, to, insert: link.originalLabel.trim() ? link.originalLabel : "" });
+            return false;
+          }
+        },
+      });
+      if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of("full") });
+    },
+    markSaveBoundary() {
+      editorRef.current?.dispatch({ annotations: isolateHistory.of("full") });
+    },
+    hasFocus() {
+      return editorRef.current?.hasFocus ?? false;
     },
     focus() {
       editorRef.current?.focus();
@@ -215,6 +279,17 @@ export const MarkdownEditor = forwardRef<
     const updateListener = EditorView.updateListener.of(
       (update: ViewUpdate) => {
         if (update.docChanged) {
+          const link = editedLinkRef.current;
+          if (link) {
+            const from = update.changes.mapPos(link.from, 1);
+            const to = update.changes.mapPos(link.to, -1);
+            if (from < to && update.state.sliceDoc(from, to) === link.source) {
+              link.from = from;
+              link.to = to;
+            } else {
+              editedLinkRef.current = null;
+            }
+          }
           onChangeRef.current(update.state.doc.toString());
         }
 
@@ -262,7 +337,6 @@ export const MarkdownEditor = forwardRef<
         : sourcePresentation();
 
     const extensions: Extension[] = [
-      drawSelection(),
       history(),
       createMarkdownLanguage(),
       search(),
@@ -361,6 +435,52 @@ export const MarkdownEditor = forwardRef<
   return (
     <div
       ref={hostRef}
+      onClickCapture={(event) => {
+        const view = editorRef.current;
+        if (!view || presentation !== "visual" || !onEditLink ||
+            !(event.target instanceof Element) || !view.state.selection.main.empty) return;
+        const mark = event.target.closest<HTMLElement>("[data-link-from]");
+        if (!mark) return;
+        const from = Number(mark.dataset.linkFrom);
+        const { doc } = view.state;
+        let current = syntaxTree(view.state).resolveInner(from, 1);
+        while (current.parent && current.name !== "Link") current = current.parent;
+        if (current.name !== "Link" || current.from !== from) return;
+        const link = inlineLink(current, doc.toString());
+        if (!link) return;
+        const range = { from, to: current.to, source: doc.sliceString(from, current.to) };
+        editedLinkRef.current = range;
+        event.preventDefault();
+        onEditLink({
+          ...link,
+          from,
+          text: link.originalLabel.replace(/\\([\\[\]])/gu, "$1"),
+          insert(markdown) {
+            if (editorRef.current !== view || editedLinkRef.current !== range) return false;
+            editedLinkRef.current = null;
+            if (range.source !== markdown) {
+              view.dispatch({
+                changes: { from: range.from, to: range.to, insert: markdown },
+                selection: { anchor: range.from + markdown.length },
+                annotations: isolateHistory.of("full"),
+              });
+            }
+            view.focus();
+            return true;
+          },
+        });
+      }}
+      onPasteCapture={(event) => {
+        if (!(event.target instanceof Element) || !event.target.closest("td, th")) return;
+        const image = Array.from(event.clipboardData.files).find((file) =>
+          file.type.startsWith("image/"),
+        );
+        if (image) {
+          event.preventDefault();
+          event.stopPropagation();
+          void onImageDropRef.current(image);
+        }
+      }}
       className={`editor-host editor-host-${presentation}`}
     />
   );

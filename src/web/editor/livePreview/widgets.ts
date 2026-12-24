@@ -170,6 +170,10 @@ function iconButton(
   return button;
 }
 
+// CodeMirror replaces the widget after a dimension edit. Reopen only the
+// panel for the image that initiated that transaction.
+const resizePanels = new WeakMap<Element, () => void>();
+
 export class ImageWidget extends WidgetType {
   constructor(
     readonly alt: string,
@@ -198,6 +202,7 @@ export class ImageWidget extends WidgetType {
   override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement("span");
     wrap.className = "cm-md-image";
+    wrap.dataset.imageFrom = String(this.from);
     wrap.contentEditable = "false";
     wrap.tabIndex = 0;
 
@@ -225,21 +230,44 @@ export class ImageWidget extends WidgetType {
     const overlay = document.createElement("div");
     overlay.className = "cm-md-image-overlay";
 
-    let naturalWidth = this.width ?? 0;
-    let keepAspect = true;
+    // The content column, not the file's intrinsic width, is the 100% reference.
+    const availableWidth = (): number => {
+      const content = view.contentDOM;
+      const style = getComputedStyle(content);
+      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      return Math.max(1, Math.round(content.clientWidth - padding) || img.width || img.naturalWidth || 400);
+    };
+    let keepAspect = this.height === null;
+    let fixedHeight = this.height;
+    const preview = (width: number): void => {
+      img.width = width;
+      if (keepAspect || fixedHeight === null) img.removeAttribute("height");
+      else img.height = fixedHeight;
+    };
     let popover: HTMLElement | null = null;
     let sizeBadge: HTMLElement | null = null;
 
-    const applyAlt = (nextWidth: number | null, nextAlt = this.alt): void => {
+    const applyAlt = (nextWidth: number | null, nextAlt = this.alt, height = keepAspect ? null : fixedHeight): void => {
       const nextSerialized = serializeLorendocImageAlt({
         alt: nextAlt,
         width: nextWidth,
-        height: null,
+        height,
       });
       const insert = `![${nextSerialized}](${this.src})`;
-      view.dispatch({
-        changes: { from: this.from, to: this.to, insert },
-      });
+      if (view.state.sliceDoc(this.from, this.to) !== insert) {
+        view.dispatch({ changes: { from: this.from, to: this.to, insert } });
+      }
+    };
+
+    const commitSize = (control: HTMLInputElement): void => {
+      applyAlt(img.width);
+      if (view.dom.contains(wrap)) return;
+      const replacement = view.contentDOM.querySelector(
+        '.cm-md-image[data-image-from="' + String(this.from) + '"]',
+      );
+      if (!replacement) return;
+      resizePanels.get(replacement)?.();
+      replacement.querySelector<HTMLInputElement>('input[type="' + control.type + '"][name="' + control.name + '"]')?.focus({ preventScroll: true });
     };
 
     const closePopover = (): void => {
@@ -253,7 +281,7 @@ export class ImageWidget extends WidgetType {
         sizeBadge.className = "cm-md-image-size-badge";
         wrap.append(sizeBadge);
       }
-      sizeBadge.textContent = `${String(width)}px`;
+      sizeBadge.textContent = String(width) + " px";
     };
 
     const hideSizeBadge = (): void => {
@@ -262,123 +290,88 @@ export class ImageWidget extends WidgetType {
     };
 
     const openResizePopover = (): void => {
-      closePopover();
-      const currentWidth = Math.round(img.getBoundingClientRect().width);
-      if (naturalWidth <= 0) {
-        naturalWidth = img.naturalWidth || currentWidth || 400;
+      if (popover) {
+        closePopover();
+        return;
       }
       const panel = document.createElement("div");
       panel.className = "cm-md-image-resize-popover";
-
-      const row = document.createElement("div");
-      row.className = "cm-md-image-resize-row";
-      const label = document.createElement("label");
-      label.textContent = "Width";
-      const slider = document.createElement("input");
-      slider.type = "range";
-      slider.min = "25";
-      slider.max = "100";
-      slider.value = String(
-        Math.max(
-          25,
-          Math.min(100, Math.round((currentWidth / naturalWidth) * 100)),
-        ),
-      );
-      const number = document.createElement("input");
-      number.type = "number";
-      number.min = "40";
-      number.value = String(currentWidth);
-      row.append(label, slider, number);
-
-      const presets = document.createElement("div");
-      presets.className = "cm-md-image-resize-presets";
-      for (const percent of [25, 50, 75, 100]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = `${String(percent)}%`;
-        button.addEventListener("mousedown", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
+      const makeScale = (axis: "width" | "height", maximum: () => number) => {
+        const output = document.createElement("output");
+        const input = document.createElement("input");
+        input.type = "range";
+        input.name = axis;
+        input.setAttribute("aria-label", "Image " + axis);
+        input.min = "15";
+        input.max = "100";
+        const ticks = document.createElement("div");
+        ticks.className = "cm-md-image-ticks";
+        ticks.setAttribute("aria-hidden", "true");
+        for (const mark of [15, 30, 50, 75, 100]) {
+          const tick = document.createElement("span");
+          tick.textContent = String(mark);
+          tick.style.left = String((mark - 15) * 100 / 85) + "%";
+          ticks.append(tick);
+        }
+        const update = (pixels: number): void => {
+          const percent = Math.round(pixels * 100 / maximum());
+          input.value = String(percent);
+          const title = axis === "width" ? "Width" : "Height";
+          output.value = title + " " + String(percent) + "% \u00b7 " + String(pixels) + " px";
+          input.setAttribute("aria-valuetext", output.value);
+        };
+        input.addEventListener("input", () => {
+          const pixels = Math.max(1, Math.round(maximum() * Number(input.value) / 100));
+          if (axis === "height") fixedHeight = pixels;
+          preview(axis === "width" ? pixels : img.width);
+          update(pixels);
         });
-        button.addEventListener("click", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const next = Math.max(40, Math.round((naturalWidth * percent) / 100));
-          img.width = next;
-          if (keepAspect) {
-            img.removeAttribute("height");
-          }
-          number.value = String(next);
-          slider.value = String(percent);
-          showSizeBadge(next);
+        input.addEventListener("change", () => {
+          commitSize(input);
         });
-        presets.append(button);
-      }
-
-      const footer = document.createElement("div");
-      footer.className = "cm-md-image-resize-footer";
+        return { input, output, ticks, update };
+      };
+      const width = makeScale("width", availableWidth);
+      const height = makeScale("height", () => {
+        const ratio = img.naturalWidth ? img.naturalHeight / img.naturalWidth : 1;
+        return Math.max(1, Math.round(availableWidth() * ratio));
+      });
+      const updateHeight = (): void => {
+        height.output.hidden = height.input.hidden = height.ticks.hidden = keepAspect;
+        if (fixedHeight !== null) height.update(fixedHeight);
+      };
+      const refresh = (): void => {
+        width.update(Math.round(img.getBoundingClientRect().width) || img.width);
+        updateHeight();
+      };
+      refresh();
+      if (!img.complete) img.addEventListener("load", refresh, { once: true });
       const aspect = document.createElement("label");
       const aspectInput = document.createElement("input");
       aspectInput.type = "checkbox";
       aspectInput.checked = keepAspect;
       aspectInput.addEventListener("change", () => {
         keepAspect = aspectInput.checked;
-      });
-      aspect.append(aspectInput, document.createTextNode("Keep aspect ratio"));
-      const reset = document.createElement("button");
-      reset.type = "button";
-      reset.textContent = "Reset";
-      reset.addEventListener("mousedown", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      });
-      reset.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        closePopover();
-        hideSizeBadge();
-        applyAlt(null, this.alt);
-      });
-      footer.append(aspect, reset);
-
-      const commitWidth = (next: number): void => {
-        const width = Math.max(40, Math.round(next));
-        img.width = width;
+        fixedHeight = keepAspect ? null : Math.max(1, Math.round(img.getBoundingClientRect().height) || img.height);
         if (keepAspect) {
           img.removeAttribute("height");
+          if (this.height !== null) commitSize(aspectInput);
         }
-        number.value = String(width);
-        slider.value = String(
-          Math.max(
-            25,
-            Math.min(100, Math.round((width / naturalWidth) * 100)),
-          ),
-        );
-        showSizeBadge(width);
-      };
-
-      slider.addEventListener("input", () => {
-        commitWidth((naturalWidth * Number(slider.value)) / 100);
+        updateHeight();
       });
-      slider.addEventListener("change", () => {
-        applyAlt(Math.round(img.width), this.alt);
-        hideSizeBadge();
-      });
-      number.addEventListener("change", () => {
-        const next = Number(number.value);
-        if (!Number.isFinite(next) || next <= 0) {
-          return;
-        }
-        commitWidth(next);
-        applyAlt(Math.round(img.width), this.alt);
-        hideSizeBadge();
-      });
-
-      panel.append(row, presets, footer);
+      aspect.append(aspectInput, document.createTextNode("Keep aspect ratio"));
+      panel.append(width.output, width.input, width.ticks, aspect,
+        height.output, height.input, height.ticks);
       wrap.append(panel);
       popover = panel;
+      wrap.classList.add("is-selected");
+      width.input.focus({ preventScroll: true });
     };
 
+    resizePanels.set(wrap, openResizePopover);
+    overlay.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element && event.target.closest('[aria-label="Resize"]'))) closePopover();
+    }, true);
     overlay.append(
       iconButton("cm-md-image-action", "Resize", MENU_ICONS.resize, () => {
         openResizePopover();
@@ -391,7 +384,7 @@ export class ImageWidget extends WidgetType {
         applyAlt(this.width, next);
       }),
       iconButton("cm-md-image-action", "Reset size", MENU_ICONS.reset, () => {
-        applyAlt(null, this.alt);
+        applyAlt(null, this.alt, null);
       }),
       iconButton(
         "cm-md-image-action is-danger",
@@ -416,18 +409,10 @@ export class ImageWidget extends WidgetType {
       handle.classList.add("is-dragging");
       const startX = event.clientX;
       const startWidth = img.getBoundingClientRect().width;
-      if (naturalWidth <= 0) {
-        naturalWidth = img.naturalWidth || startWidth || 400;
-      }
+      const max = availableWidth();
       const onMove = (moveEvent: MouseEvent): void => {
-        const next = Math.max(
-          40,
-          Math.round(startWidth + (moveEvent.clientX - startX)),
-        );
-        img.width = next;
-        if (keepAspect) {
-          img.removeAttribute("height");
-        }
+        const next = Math.min(max, Math.max(Math.round(max * 0.15), Math.round(startWidth + moveEvent.clientX - startX)));
+        preview(next);
         showSizeBadge(next);
       };
       const onUp = (): void => {
@@ -451,17 +436,15 @@ export class ImageWidget extends WidgetType {
     };
 
     wrap.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest(".cm-md-image-resize-popover")) return;
       event.preventDefault();
       event.stopPropagation();
-      document.querySelectorAll(".cm-md-image.is-selected").forEach((node) => {
-        node.classList.remove("is-selected");
-      });
+      closePopover();
+      wrap.focus({ preventScroll: true });
       select();
     });
-    wrap.addEventListener("focus", () => {
-      select();
-    });
-    wrap.addEventListener("blur", () => {
+    wrap.addEventListener("focusin", select);
+    wrap.addEventListener("focusout", () => {
       window.setTimeout(() => {
         if (!wrap.contains(document.activeElement)) {
           deselect();

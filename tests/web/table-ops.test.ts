@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   cellPlainText,
   renderInlineMarkdown,
-  wrapInlineMarkdown,
 } from "../../src/web/editor/livePreview/cellInline.ts";
 import {
   applyTsvPaste,
@@ -28,9 +27,9 @@ import {
 } from "../../src/web/editor/livePreview/tables.ts";
 
 describe("tableOps", () => {
-  it("creates sized empty tables with header labels", () => {
+  it("creates sized empty tables without placeholder labels", () => {
     const model = createEmptyTable(3, 2);
-    expect(model.header).toEqual(["Column 1", "Column 2", "Column 3"]);
+    expect(model.header).toEqual(["", "", ""]);
     expect(model.rows).toHaveLength(2);
     expect(model.rows[0]).toEqual(["", "", ""]);
   });
@@ -95,13 +94,14 @@ describe("tableOps", () => {
   it("builds insert markdown for custom sizes", () => {
     const md = buildTableMarkdown(4, 3);
     expect(md.split("\n")).toHaveLength(5);
-    expect(md).toContain("| Column 1 | Column 2 | Column 3 | Column 4 |");
+    expect(md.split("\n")[0]).toBe("|  |  |  |  |");
   });
 });
 
 describe("cell inline markdown", () => {
-  it("wraps a selection and strips markers for plain text", () => {
-    expect(wrapInlineMarkdown("hello", 0, 5, "**", "**")).toBe("**hello**");
+  it("renders combined formatting and strips markers for plain text", () => {
+    const fragment = renderInlineMarkdown("***hello***", (src) => src);
+    expect(fragment.querySelector("strong em")?.textContent).toBe("hello");
     expect(cellPlainText("**bold** and `code`")).toBe("bold and code");
   });
 

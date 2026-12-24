@@ -13,9 +13,6 @@ export const codeSourceField = StateField.define<number | null>({
         return effect.value;
       }
     }
-    if (transaction.docChanged) {
-      return null;
-    }
-    return value;
+    return value === null ? null : transaction.changes.mapPos(value);
   },
 });

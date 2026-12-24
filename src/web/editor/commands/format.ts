@@ -4,6 +4,7 @@ import { EditorSelection, type EditorState, type TransactionSpec } from "@codemi
 import type { EditorView } from "@codemirror/view";
 
 import { buildTableMarkdown } from "../livePreview/tables";
+import { inlineEdit } from "./inline";
 
 export function getMarkdown(view: EditorView): string {
   return view.state.doc.toString();
@@ -61,19 +62,31 @@ export function wrapSelection(
   after: string = before,
 ): void {
   const selection = view.state.selection.main;
+  const word = selection.empty && before === after
+    ? view.state.wordAt(selection.head)
+    : null;
   const trimmed = trimListMarkersFromRange(
     view.state.doc,
-    selection.from,
-    selection.to,
+    word?.from ?? selection.from,
+    word?.to ?? selection.to,
   );
-  const selectedText = view.state.sliceDoc(trimmed.from, trimmed.to);
-  const inner = selectedText.length > 0 ? selectedText : "text";
-  const insert = `${before}${inner}${after}`;
-  const anchor = trimmed.from + before.length;
-  const head = anchor + inner.length;
+  const line = view.state.doc.lineAt(trimmed.from);
+  const heading = /^(?:#{1,6}|>)\s+/u.exec(line.text);
+  if (heading && trimmed.from === line.from && trimmed.to > line.from + heading[0].length) {
+    trimmed.from += heading[0].length;
+  }
+  const edit = inlineEdit(
+    view.state.sliceDoc(line.from, view.state.doc.lineAt(trimmed.to).to),
+    trimmed.from - line.from, trimmed.to - line.from, before, after,
+    syntaxTree(view.state), line.from,
+  );
+  const anchor = line.from + edit.anchor;
+  const head = line.from + edit.head;
   view.dispatch({
-    changes: { from: trimmed.from, to: trimmed.to, insert },
-    selection: EditorSelection.range(anchor, head),
+    changes: { from: line.from + edit.from, to: line.from + edit.to, insert: edit.insert },
+    selection: selection.anchor > selection.head
+      ? EditorSelection.range(head, anchor)
+      : EditorSelection.range(anchor, head),
     scrollIntoView: true,
   });
   view.focus();
@@ -102,13 +115,14 @@ export function applyBlockPrefix(
 export function setHeadingLevel(view: EditorView, level: number): void {
   const clamped = Math.max(0, Math.min(6, level));
   const selection = view.state.selection.main;
-  const line = view.state.doc.lineAt(selection.head);
-  const stripped = line.text.replace(/^#{1,6}\s+/u, "");
-  const next =
-    clamped === 0 ? stripped : `${"#".repeat(clamped)} ${stripped || "Heading"}`;
+  const line = view.state.doc.lineAt(selection.from);
+  const previous = /^#{1,6}\s+/u.exec(line.text)?.[0] ?? "";
+  const next = clamped === 0 ? "" : `${"#".repeat(clamped)} `;
+  const mapPosition = (pos: number) =>
+    Math.max(line.from + next.length, pos + next.length - previous.length);
   view.dispatch({
-    changes: { from: line.from, to: line.to, insert: next },
-    selection: { anchor: line.from + next.length },
+    changes: { from: line.from, to: line.from + previous.length, insert: next },
+    selection: { anchor: mapPosition(selection.anchor), head: mapPosition(selection.head) },
     scrollIntoView: true,
   });
   view.focus();
@@ -157,10 +171,7 @@ export function insertTableAt(
     const wrap = view.dom.querySelector(
       `.cm-md-table-wrap[data-table-from="${String(from + 1)}"]`,
     );
-    const firstData =
-      wrap?.querySelector<HTMLElement>("tbody td.cm-md-table-td") ??
-      wrap?.querySelector<HTMLElement>("th.cm-md-table-th");
-    firstData?.focus();
+    wrap?.querySelector<HTMLElement>("th.cm-md-table-th")?.focus();
   });
 }
 

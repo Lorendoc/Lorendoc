@@ -124,6 +124,7 @@ function applyTheme(
   systemDark: boolean,
 ): void {
   const resolved = resolveTheme(preference, systemDark);
+  root.querySelector(".viewer-theme-button")?.setAttribute("data-resolved-theme", resolved);
   root.setAttribute("data-theme", resolved);
   document.documentElement.setAttribute("data-theme", resolved);
 

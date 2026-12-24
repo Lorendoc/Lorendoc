@@ -53,12 +53,8 @@ const strongMark = Decoration.mark({ class: "cm-md-strong" });
 const emMark = Decoration.mark({ class: "cm-md-em" });
 const strikeMark = Decoration.mark({ class: "cm-md-strike" });
 const codeMark = Decoration.mark({ class: "cm-md-inline-code" });
-const linkMark = Decoration.mark({ class: "cm-md-link" });
 const quoteLine = Decoration.line({ class: "cm-md-quote" });
 const codeLine = Decoration.line({ class: "cm-md-codeblock cm-md-code-body" });
-const codeFirstLine = Decoration.line({
-  class: "cm-md-codeblock cm-md-code-first",
-});
 const codeLastLine = Decoration.line({
   class: "cm-md-codeblock cm-md-code-body cm-md-code-last",
 });
@@ -161,10 +157,24 @@ export function buildDecorations(
   const doc = state.doc;
   const tableSourceFrom = state.field(tableSourceField, false) ?? null;
   const codeSourceFrom = state.field(codeSourceField, false) ?? null;
-  const seenTableStarts = new Set<number>();
-  const seenCodeBlocks = new Set<number>();
+  const tableLines = new Set<number>();
+  const tree = syntaxTree(state);
+  const codeLines = new Set<number>();
+  tree.iterate({
+    enter(node) {
+      if (node.name === "FencedCode" || node.name === "CodeBlock") {
+        const last = doc.lineAt(node.to).number;
+        for (let n = doc.lineAt(node.from).number; n <= last; n++) {
+          codeLines.add(n);
+        }
+        return false;
+      }
+      return undefined;
+    },
+  });
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
+    if (codeLines.has(lineNumber)) continue;
     const line = doc.line(lineNumber);
     const trimmed = line.text.trim();
     if (
@@ -255,12 +265,13 @@ export function buildDecorations(
 
     if (
       line.text.includes("|") &&
-      !seenTableStarts.has(line.from) &&
       !/^\s*```/u.test(line.text)
     ) {
       const parsed = tryParseTable(doc, line.number);
       if (parsed !== null) {
-        seenTableStarts.add(parsed.from);
+        const last = doc.lineAt(parsed.to).number;
+        for (let n = lineNumber; n <= last; n++) tableLines.add(n);
+        lineNumber = last;
         const editingSource =
           tableSourceFrom !== null &&
           tableSourceFrom >= parsed.from &&
@@ -285,9 +296,12 @@ export function buildDecorations(
     }
   }
 
-  syntaxTree(state).iterate({
+  tree.iterate({
     enter: (node) => {
       const name = node.name;
+      if (name !== "Document" && tableLines.size && tableLines.has(doc.lineAt(node.from).number)) {
+        return false;
+      }
       switch (name) {
         case "HeaderMark": {
           conceal(deco, node.from, eatTrailingSpace(doc, node.to));
@@ -297,15 +311,6 @@ export function buildDecorations(
         case "CodeMark":
         case "StrikethroughMark":
         case "QuoteMark": {
-          conceal(deco, node.from, node.to);
-          break;
-        }
-        case "LinkMark":
-        case "URL": {
-          const parent = node.node.parent ?? node.node;
-          if (parent.name === "Image") {
-            break;
-          }
           conceal(deco, node.from, node.to);
           break;
         }
@@ -321,9 +326,23 @@ export function buildDecorations(
         case "InlineCode":
           deco.push(codeMark.range(node.from, node.to));
           break;
-        case "Link":
-          deco.push(linkMark.range(node.from, node.to));
+        case "Link": {
+          if (/^\[\s*\]\(/u.test(doc.sliceString(node.from, node.to))) return false;
+          const [open, close, destination, end] = node.node.getChildren("LinkMark");
+          const inline = open && close && destination && end;
+          if (inline) {
+            // One hidden suffix prevents End from landing between "](" and the URL.
+            conceal(deco, open.from, open.to);
+            conceal(deco, close.from, end.to);
+          }
+          deco.push(Decoration.mark({
+            class: "cm-md-link",
+            attributes: inline
+              ? { "data-link-from": String(node.from) }
+              : {},
+          }).range(node.from, node.to));
           break;
+        }
         case "Image": {
           const raw = doc.sliceString(node.from, node.to);
           const match = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/u.exec(raw);
@@ -361,10 +380,6 @@ export function buildDecorations(
           break;
         }
         case "FencedCode": {
-          if (seenCodeBlocks.has(node.from)) {
-            break;
-          }
-          seenCodeBlocks.add(node.from);
           const region = resolveCodeCaptionRegion(doc, node.from);
           if (region !== null) {
             if (
@@ -404,7 +419,7 @@ export function buildDecorations(
                 block: true,
               }).range(node.from),
             );
-            break;
+            return false;
           }
           const fenceLines: number[] = [];
           let pos = node.from;
@@ -433,12 +448,12 @@ export function buildDecorations(
             const line = doc.line(lineNumber);
             const isFirst = index === 0;
             if (isFirst) {
-              deco.push(codeFirstLine.range(line.from));
               const info = /^(?:```+|~~~+)(\S*)/u.exec(line.text);
               const language = info?.[1] ?? "";
               if (/^(?:```+|~~~+)/u.test(line.text)) {
                 deco.push(
                   Decoration.replace({
+                    block: true,
                     widget: new CodeLanguageWidget(
                       language,
                       line.from,
@@ -464,11 +479,12 @@ export function buildDecorations(
               deco.push(codeLine.range(line.from));
             }
           }
-          break;
+          return false;
         }
         default:
           break;
       }
+      return undefined;
     },
   });
 

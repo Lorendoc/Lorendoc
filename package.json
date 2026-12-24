@@ -8,8 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "npm run build:viewer-assets && concurrently --kill-others-on-fail --names server,web \"cross-env NODE_ENV=development tsx watch --clear-screen=false src/service/server.ts\" \"vite\"",
-    "dev:server": "npm run build:viewer-assets && cross-env NODE_ENV=development tsx watch --clear-screen=false src/service/server.ts",
+    "dev": "npm run build:viewer-assets && concurrently --kill-others-on-fail --names server,web \"cross-env NODE_ENV=development node --watch --watch-preserve-output --import tsx src/service/server.ts\" \"vite\"",
+    "dev:server": "npm run build:viewer-assets && cross-env NODE_ENV=development node --watch --watch-preserve-output --import tsx src/service/server.ts",
     "dev:web": "vite",
     "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\"",
     "build": "npm run clean && npm run build:viewer-assets && npm run build:server && npm run build:web",
