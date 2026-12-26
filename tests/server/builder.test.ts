@@ -373,14 +373,15 @@ describe("static builder", () => {
     expect(result.errors[0]?.code).toBe("EMPTY_PROJECT");
   });
 
-  it("rejects symlink traversal for assets", async () => {
+  it("rejects symlink traversal for assets", async ({ skip }) => {
     const dataRoot = createDataRoot();
     const app = openApp(dataRoot);
     const { project } = await seedNestedProject(app);
     await uploadPng(app, project.slug);
 
     const images = join(dataRoot, "projects", project.slug, "assets", "images");
-    linkOutsideAsset(dataRoot, images, "secret");
+    if (!linkOutsideAsset(dataRoot, images, "secret"))
+      skip("This Windows environment does not permit filesystem links");
 
     const result = json<BuildResult>(
       await app.inject({

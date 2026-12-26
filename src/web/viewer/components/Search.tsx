@@ -1,6 +1,7 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import type { SearchResultItem } from "../searchModel";
+import { keepSearchFocus, searchOptionId } from "../searchFocus";
 
 export type { SearchResultItem };
 
@@ -27,16 +28,22 @@ export function Search({
   onClose,
   onSelect,
 }: SearchProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement;
+    inputRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true });
+    };
+  }, [open]);
+
   if (!open) {
     return null;
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-      return;
-    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (results.length === 0) {
@@ -72,6 +79,7 @@ export function Search({
         type="button"
         className="viewer-search-backdrop"
         aria-label="Close search"
+        tabIndex={-1}
         onClick={onClose}
       />
       <div
@@ -79,15 +87,27 @@ export function Search({
         role="dialog"
         aria-modal="true"
         aria-label="Search documentation"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onClose();
+          } else {
+            keepSearchFocus(event.currentTarget, event.nativeEvent);
+          }
+        }}
       >
         <input
           className="viewer-search-input"
           type="search"
+          ref={inputRef}
+          aria-label="Search pages and headings"
           value={query}
           placeholder="Search pages and headings..."
           aria-autocomplete="list"
           aria-controls="viewer-search-results"
-          autoFocus
+          aria-activedescendant={
+            results[activeIndex] ? searchOptionId(activeIndex) : undefined
+          }
           onChange={(event) => {
             onQueryChange(event.target.value);
           }}
@@ -106,6 +126,7 @@ export function Search({
             results.map((result, index) => (
               <li
                 key={result.key}
+                id={searchOptionId(index)}
                 role="option"
                 aria-selected={index === activeIndex}
               >

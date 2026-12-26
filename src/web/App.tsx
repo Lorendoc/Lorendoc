@@ -44,7 +44,7 @@ import {
   type BuildResultPayload,
   type ImportValidatePayload,
 } from "./client/api";
-import {revealContainers} from "./content/extensions/initialize";
+import { revealContainers } from "./content/extensions/initialize";
 import {
   BuildExportPanel,
   type BuildExportPhase,
@@ -54,6 +54,7 @@ import { FolderExportDialog } from "./components/FolderExportDialog";
 import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { ProjectSettingsPanel } from "./components/ProjectSettingsPanel";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { UnsavedChangesDialog } from "./components/UnsavedChangesDialog";
 import { InsertTableMenu } from "./editor/components/InsertTableMenu";
 import {
   MarkdownEditor,
@@ -136,12 +137,7 @@ type PendingGuardedAction =
 const SIDEBAR_STORAGE_KEY = "lorendoc.sidebar.width";
 const SPLIT_STORAGE_KEY = "lorendoc.split.ratio";
 const MAX_PAGE_DEPTH = 16;
-const EDITOR_MODES: WorkspaceMode[] = [
-  "visual",
-  "source",
-  "split",
-  "preview",
-];
+const EDITOR_MODES: WorkspaceMode[] = ["visual", "source", "split", "preview"];
 
 export function App() {
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
@@ -175,8 +171,9 @@ export function App() {
   const [mode, setMode] = useState<WorkspaceMode>(() =>
     loadEditorModePreference(),
   );
-  const [themePreference, setThemePreference] =
-    useState<EditorThemePreference>(() => loadEditorThemePreference());
+  const [themePreference, setThemePreference] = useState<EditorThemePreference>(
+    () => loadEditorThemePreference(),
+  );
   const [imageInsertMenuOpen, setImageInsertMenuOpen] = useState(false);
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
   const [assetPickerQuery, setAssetPickerQuery] = useState("");
@@ -402,7 +399,8 @@ export function App() {
   }
 
   function flushActiveEditor(): string {
-    const markdown = editorRef.current?.getMarkdown() ?? draftContentRef.current;
+    const markdown =
+      editorRef.current?.getMarkdown() ?? draftContentRef.current;
     if (markdown !== draftContentRef.current) {
       updateDraft(markdown);
     }
@@ -443,7 +441,9 @@ export function App() {
 
   useEffect(() => {
     const applyResolved = (): void => {
-      applyEditorTheme(resolveEditorTheme(themePreference, systemPrefersDark()));
+      applyEditorTheme(
+        resolveEditorTheme(themePreference, systemPrefersDark()),
+      );
     };
     applyResolved();
     if (themePreference !== "system") {
@@ -1140,10 +1140,7 @@ export function App() {
       return;
     }
 
-    if (
-      hasUnsavedChangesRef.current &&
-      options?.skipUnsavedPrompt !== true
-    ) {
+    if (hasUnsavedChangesRef.current && options?.skipUnsavedPrompt !== true) {
       setBuildUnsavedPromptOpen(true);
       return;
     }
@@ -1857,7 +1854,8 @@ export function App() {
       if (result.markdown !== undefined) {
         target?.insert(result.markdown.trimEnd() + "\n");
       }
-      if (projectIdRef.current === projectId) await refreshProjectData(projectId);
+      if (projectIdRef.current === projectId)
+        await refreshProjectData(projectId);
     } catch (error) {
       setStatusMessage(getErrorMessage(error));
     }
@@ -1868,7 +1866,9 @@ export function App() {
       return;
     }
 
-    const target = assetPickerOpen ? imageTarget.current : editorRef.current?.captureInsertion();
+    const target = assetPickerOpen
+      ? imageTarget.current
+      : editorRef.current?.captureInsertion();
     target?.insert(`![](../assets/images/${asset.name})\n`);
   }
 
@@ -2101,11 +2101,7 @@ export function App() {
           <span className="brand-name">Lorendoc</span>
         </div>
         <div className="app-header-center">
-          <div
-            className="mode-switch"
-            role="tablist"
-            aria-label="Editor modes"
-          >
+          <div className="mode-switch" role="tablist" aria-label="Editor modes">
             {EDITOR_MODES.map((item) => (
               <button
                 key={item}
@@ -2159,7 +2155,9 @@ export function App() {
               chooseTheme(resolvedTheme === "dark" ? "light" : "dark");
             }}
           >
-            <span aria-hidden="true">{resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />}</span>
+            <span aria-hidden="true">
+              {resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />}
+            </span>
           </button>
         </div>
       </header>
@@ -2450,7 +2448,8 @@ export function App() {
                       const level = Number(event.target.value);
                       editorRef.current?.setHeadingLevel(level);
                       setActiveFormats((current) => ({
-                        ...current, heading: level || null,
+                        ...current,
+                        heading: level || null,
                       }));
                     }}
                   >
@@ -2537,14 +2536,20 @@ export function App() {
                       aria-expanded={linkTarget !== null}
                       onMouseDown={preserveToolbarSelection}
                       onClick={() => {
-                        const target = linkTarget ? null : editorRef.current?.captureInsertion();
-                        setLinkTarget(target ? {
-                          text: target.text,
-                          insert(markdown) {
-                            target.insert(markdown);
-                            return true;
-                          },
-                        } : null);
+                        const target = linkTarget
+                          ? null
+                          : editorRef.current?.captureInsertion();
+                        setLinkTarget(
+                          target
+                            ? {
+                                text: target.text,
+                                insert(markdown) {
+                                  target.insert(markdown);
+                                  return true;
+                                },
+                              }
+                            : null,
+                        );
                       }}
                     >
                       🔗
@@ -2554,7 +2559,10 @@ export function App() {
                         key={linkTarget.from ?? "create"}
                         className="ld-menu link-entry"
                         onBlur={(event) => {
-                          if (!event.currentTarget.contains(event.relatedTarget)) setLinkTarget(null);
+                          if (
+                            !event.currentTarget.contains(event.relatedTarget)
+                          )
+                            setLinkTarget(null);
                         }}
                         onKeyDown={(event) => {
                           if (event.nativeEvent.isComposing) return;
@@ -2562,76 +2570,140 @@ export function App() {
                             event.preventDefault();
                             setLinkTarget(null);
                             editorRef.current?.focus();
-                          } else if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+                          } else if (
+                            event.key === "Enter" &&
+                            event.target instanceof HTMLInputElement
+                          ) {
                             event.preventDefault();
                             event.currentTarget.requestSubmit();
                           }
                         }}
                         onSubmit={(event) => {
                           event.preventDefault();
-                          const input = event.currentTarget.querySelector<HTMLInputElement>('[name="url"]');
+                          const input =
+                            event.currentTarget.querySelector<HTMLInputElement>(
+                              '[name="url"]',
+                            );
                           const url = input?.value.trim() ?? "";
-                          const text = event.currentTarget.querySelector<HTMLInputElement>('[name="label"]')?.value.trim();
+                          const text = event.currentTarget
+                            .querySelector<HTMLInputElement>('[name="label"]')
+                            ?.value.trim();
                           if (!url) {
                             input?.setCustomValidity("Enter a link URL.");
                             input?.reportValidity();
                             return;
                           }
-                          if (/^[a-z][a-z\d+.-]*:/iu.test(url) && !/^(?:https?|mailto):/iu.test(url)) {
-                            input?.setCustomValidity("Use HTTP, HTTPS, mailto or a relative link.");
+                          if (
+                            /^[a-z][a-z\d+.-]*:/iu.test(url) &&
+                            !/^(?:https?|mailto):/iu.test(url)
+                          ) {
+                            input?.setCustomValidity(
+                              "Use HTTP, HTTPS, mailto or a relative link.",
+                            );
                             input?.reportValidity();
                             return;
                           }
-                          const href = url === linkTarget.url && linkTarget.originalDestination
-                            ? linkTarget.originalDestination
-                            : url.replace(/[\s()|<>\\]/gu, (char) =>
-                              char === "(" ? "%28" : char === ")" ? "%29" : encodeURIComponent(char),
+                          const href =
+                            url === linkTarget.url &&
+                            linkTarget.originalDestination
+                              ? linkTarget.originalDestination
+                              : url.replace(/[\s()|<>\\]/gu, (char) =>
+                                  char === "("
+                                    ? "%28"
+                                    : char === ")"
+                                      ? "%29"
+                                      : encodeURIComponent(char),
+                                );
+                          const label =
+                            text &&
+                            text === linkTarget.text &&
+                            linkTarget.originalLabel
+                              ? linkTarget.originalLabel
+                              : (text || url).replace(/[\\[\]]/gu, "\\$&");
+                          if (
+                            !linkTarget.insert(
+                              `[${label}](${href}${linkTarget.titleSuffix ?? ""})`,
+                            )
+                          ) {
+                            setStatusMessage(
+                              "The link changed while the form was open. Reopen it to try again.",
                             );
-                          const label = text && text === linkTarget.text && linkTarget.originalLabel
-                            ? linkTarget.originalLabel
-                            : (text || url).replace(/[\\[\]]/gu, "\\$&");
-                          if (!linkTarget.insert(`[${label}](${href}${linkTarget.titleSuffix ?? ""})`)) {
-                            setStatusMessage("The link changed while the form was open. Reopen it to try again.");
                           }
                           setLinkTarget(null);
                         }}
                       >
                         <label>
                           Link URL
-                          <input autoFocus required name="url" aria-label="Link URL" placeholder="https://"
+                          <input
+                            autoFocus
+                            required
+                            name="url"
+                            aria-label="Link URL"
+                            placeholder="https://"
                             defaultValue={linkTarget.url ?? ""}
-                            onInput={(event) => event.currentTarget.setCustomValidity("")} />
+                            onInput={(event) =>
+                              event.currentTarget.setCustomValidity("")
+                            }
+                          />
                         </label>
                         <label>
                           Link text
-                          <input name="label" aria-label="Link text" placeholder="Defaults to URL"
-                            defaultValue={linkTarget.text} />
+                          <input
+                            name="label"
+                            aria-label="Link text"
+                            placeholder="Defaults to URL"
+                            defaultValue={linkTarget.text}
+                          />
                         </label>
                         {linkTarget.originalLabel !== undefined && (
-                          <button type="button" className="unlink-button"
+                          <button
+                            type="button"
+                            className="unlink-button"
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => {
-                              if (!linkTarget.insert(linkTarget.originalLabel ?? linkTarget.text)) {
-                                setStatusMessage("The link changed while the form was open. Reopen it to try again.");
+                              if (
+                                !linkTarget.insert(
+                                  linkTarget.originalLabel ?? linkTarget.text,
+                                )
+                              ) {
+                                setStatusMessage(
+                                  "The link changed while the form was open. Reopen it to try again.",
+                                );
                               }
                               setLinkTarget(null);
-                            }}>Remove link</button>
+                            }}
+                          >
+                            Remove link
+                          </button>
                         )}
-                        <button type="submit" className="icon-button" aria-label={linkTarget.url === undefined ? "Insert link" : "Update link"}
-                          onMouseDown={(event) => event.preventDefault()}>✓</button>
-                        <button type="button" className="icon-button" aria-label="Cancel link"
+                        <button
+                          type="submit"
+                          className="icon-button"
+                          aria-label={
+                            linkTarget.url === undefined
+                              ? "Insert link"
+                              : "Update link"
+                          }
+                          onMouseDown={(event) => event.preventDefault()}
+                        >
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="Cancel link"
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => {
                             setLinkTarget(null);
                             editorRef.current?.focus();
-                          }}>×</button>
+                          }}
+                        >
+                          ×
+                        </button>
                       </form>
                     )}
                   </span>
-                  <span
-                    className="toolbar-table-wrap"
-                    ref={imageInsertMenuRef}
-                  >
+                  <span className="toolbar-table-wrap" ref={imageInsertMenuRef}>
                     <button
                       type="button"
                       title="Image"
@@ -2643,9 +2715,17 @@ export function App() {
                         setImageInsertMenuOpen((open) => !open);
                       }}
                     >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                        stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
-                        strokeLinejoin="round" aria-hidden="true">
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
                         <path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8" />
                         <circle cx="8" cy="9" r="1.6" />
                         <path d="m3 18 5-5 3 3 5-5 5 5M19 2v6m-3-3h6" />
@@ -2675,7 +2755,8 @@ export function App() {
                           onMouseDown={preserveToolbarSelection}
                           onClick={() => {
                             setImageInsertMenuOpen(false);
-                            imageTarget.current = editorRef.current?.captureInsertion() ?? null;
+                            imageTarget.current =
+                              editorRef.current?.captureInsertion() ?? null;
                             setAssetPickerQuery("");
                             setAssetPickerOpen(true);
                             setShowAssets(false);
@@ -2731,7 +2812,9 @@ export function App() {
                     aria-label="Insert callout"
                     aria-haspopup="menu"
                     onMouseDown={preserveToolbarSelection}
-                    onClick={(event) => editorRef.current?.openCalloutMenu(event.currentTarget)}
+                    onClick={(event) =>
+                      editorRef.current?.openCalloutMenu(event.currentTarget)
+                    }
                   >
                     ⓘ
                   </button>
@@ -2741,7 +2824,9 @@ export function App() {
                     aria-label="Insert tabs, cards, accordion or Mermaid diagram"
                     aria-haspopup="menu"
                     onMouseDown={preserveToolbarSelection}
-                    onClick={(event) => editorRef.current?.openContainerMenu(event.currentTarget)}
+                    onClick={(event) =>
+                      editorRef.current?.openContainerMenu(event.currentTarget)
+                    }
                   >
                     ▤
                   </button>
@@ -2771,9 +2856,7 @@ export function App() {
                       aria-expanded={insertTableMenuOpen}
                       aria-haspopup="dialog"
                       onMouseDown={preserveToolbarSelection}
-                      onClick={() =>
-                        setInsertTableMenuOpen((open) => !open)
-                      }
+                      onClick={() => setInsertTableMenuOpen((open) => !open)}
                     >
                       ⊞
                     </button>
@@ -2796,9 +2879,7 @@ export function App() {
                     key={`${projectId ?? ""}:${selectedDocumentId ?? ""}`}
                     ref={editorRef}
                     value={draftContent}
-                    presentation={
-                      activeMode === "visual" ? "visual" : "source"
-                    }
+                    presentation={activeMode === "visual" ? "visual" : "source"}
                     onChange={updateDraft}
                     onEditLink={setLinkTarget}
                     onCursorChange={setCursor}
@@ -2832,9 +2913,7 @@ export function App() {
                     content={draftContent}
                     projectSlug={projectId}
                     pageId={selectedDocumentId}
-                    visible={
-                      activeMode === "split" || activeMode === "preview"
-                    }
+                    visible={activeMode === "split" || activeMode === "preview"}
                     onPageLink={(documentId, fragment) =>
                       void handlePreviewPageLink(documentId, fragment)
                     }
@@ -2919,99 +2998,102 @@ export function App() {
       </footer>
 
       {pendingAction !== null ? (
-        <div className="dialog-backdrop" role="presentation">
-          <section className="dialog-card" role="dialog" aria-modal="true">
-            <h2>Unsaved changes</h2>
-            <p>Save the current page before continuing?</p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => void confirmPendingAction("save")}
-              >
-                Save and continue
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmPendingAction("discard")}
-              >
-                Discard changes
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmPendingAction("cancel")}
-              >
-                Cancel
-              </button>
-            </div>
-          </section>
-        </div>
+        <UnsavedChangesDialog
+          onCancel={() => void confirmPendingAction("cancel")}
+        >
+          <h2>Unsaved changes</h2>
+          <p>Save the current page before continuing?</p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void confirmPendingAction("save")}
+            >
+              Save and continue
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmPendingAction("discard")}
+            >
+              Discard changes
+            </button>
+            <button
+              type="button"
+              data-dialog-cancel
+              onClick={() => void confirmPendingAction("cancel")}
+            >
+              Cancel
+            </button>
+          </div>
+        </UnsavedChangesDialog>
       ) : null}
 
       {viewDocsPromptOpen ? (
-        <div className="dialog-backdrop" role="presentation">
-          <section className="dialog-card" role="dialog" aria-modal="true">
-            <h2>Unsaved changes</h2>
-            <p>
-              The documentation viewer shows the saved version of this page.
-              Save before opening, or continue with the last saved content.
-            </p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => void confirmViewDocumentation("save")}
-              >
-                Save and open
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmViewDocumentation("saved")}
-              >
-                Open saved version
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmViewDocumentation("cancel")}
-              >
-                Cancel
-              </button>
-            </div>
-          </section>
-        </div>
+        <UnsavedChangesDialog
+          onCancel={() => void confirmViewDocumentation("cancel")}
+        >
+          <h2>Unsaved changes</h2>
+          <p>
+            The documentation viewer shows the saved version of this page. Save
+            before opening, or continue with the last saved content.
+          </p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void confirmViewDocumentation("save")}
+            >
+              Save and open
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmViewDocumentation("saved")}
+            >
+              Open saved version
+            </button>
+            <button
+              type="button"
+              data-dialog-cancel
+              onClick={() => void confirmViewDocumentation("cancel")}
+            >
+              Cancel
+            </button>
+          </div>
+        </UnsavedChangesDialog>
       ) : null}
 
       {buildUnsavedPromptOpen ? (
-        <div className="dialog-backdrop" role="presentation">
-          <section className="dialog-card" role="dialog" aria-modal="true">
-            <h2>Unsaved changes</h2>
-            <p>
-              Build and export use the last saved project. Save before building,
-              or build the last saved version.
-            </p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => void confirmBuildUnsaved("save")}
-              >
-                Save and build
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmBuildUnsaved("saved")}
-              >
-                Build saved version
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmBuildUnsaved("cancel")}
-              >
-                Cancel
-              </button>
-            </div>
-          </section>
-        </div>
+        <UnsavedChangesDialog
+          onCancel={() => void confirmBuildUnsaved("cancel")}
+        >
+          <h2>Unsaved changes</h2>
+          <p>
+            Build and export use the last saved project. Save before building,
+            or build the last saved version.
+          </p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void confirmBuildUnsaved("save")}
+            >
+              Save and build
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmBuildUnsaved("saved")}
+            >
+              Build saved version
+            </button>
+            <button
+              type="button"
+              data-dialog-cancel
+              onClick={() => void confirmBuildUnsaved("cancel")}
+            >
+              Cancel
+            </button>
+          </div>
+        </UnsavedChangesDialog>
       ) : null}
 
       {assetPickerOpen ? (

@@ -1,4 +1,6 @@
 import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   compileMarkdown,
@@ -18,7 +20,7 @@ function makeDoc(targetBytes, withCode) {
   }
 
   const filler =
-    "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Unicode: установка, налаштування.\n\n";
+    "Follow this guide to configure the application and verify the installation.\n\n";
   while (Buffer.byteLength(parts.join(""), "utf8") < targetBytes) {
     parts.push(`## Section ${String(parts.length)}\n\n${filler}`);
     parts.push(
@@ -74,6 +76,6 @@ const report = {
 
 console.log(JSON.stringify(report, null, 2));
 writeFileSync(
-  "/tmp/lorendoc-markdown-perf.json",
+  join(tmpdir(), "lorendoc-markdown-perf.json"),
   JSON.stringify(report, null, 2),
 );

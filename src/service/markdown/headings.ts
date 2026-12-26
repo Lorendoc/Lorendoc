@@ -35,19 +35,9 @@ export function applyHeadingAnchors(
     }
 
     const title = phrasingToPlainText(heading.children).trim();
-    let requestedId =
+    const requestedId =
       stripped.customId ??
       (title.length === 0 ? "section" : slugifyHeading(title));
-
-    if (!isValidAnchorId(requestedId)) {
-      diagnostics.push({
-        severity: "warning",
-        code: DIAGNOSTIC_CODES.INVALID_ANCHOR,
-        message: `Heading anchor "${requestedId}" is invalid`,
-        ...positionOf(heading),
-      });
-      requestedId = slugifyHeading(title.length === 0 ? "section" : title);
-    }
 
     const uniqueId = uniquifyId(requestedId, usedIds, diagnostics, heading);
     usedIds.add(uniqueId);
@@ -94,10 +84,6 @@ export function slugifyHeading(value: string): string {
     .replace(/^-+|-+$/gu, "");
 
   return normalized.length === 0 ? "section" : normalized;
-}
-
-export function isValidAnchorId(value: string): boolean {
-  return /^[\p{L}][\p{L}\p{N}_:-]*$/u.test(value);
 }
 
 function uniquifyId(

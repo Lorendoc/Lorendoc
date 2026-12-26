@@ -5,7 +5,12 @@ export const MODE_STORAGE_KEY = "lorendoc.editor.mode";
 export function parseStoredEditorMode(
   raw: string | null,
 ): WorkspaceEditorMode | null {
-  if (raw === "visual" || raw === "source" || raw === "split" || raw === "preview") {
+  if (
+    raw === "visual" ||
+    raw === "source" ||
+    raw === "split" ||
+    raw === "preview"
+  ) {
     return raw;
   }
   // Phase 1–5 stored "edit" for the CodeMirror-only mode.

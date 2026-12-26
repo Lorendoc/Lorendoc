@@ -21,9 +21,7 @@ function closeMenusWithClass(className: string): void {
   });
 }
 
-export function closeFloatingMenus(
-  className = "ld-menu is-floating",
-): void {
+export function closeFloatingMenus(className = "ld-menu is-floating"): void {
   document
     .querySelectorAll(`.${className.split(" ").join(".")}`)
     .forEach((node) => {
@@ -150,10 +148,8 @@ export const MENU_ICONS = {
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 6h16v12H4z" stroke="currentColor" stroke-width="1.75"/><path d="M7 15V9l2.5 3L12 9v6M15 12.5 17 15l2-2.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash:
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 7h14M10 7V5h4v2M8 7v12h8V7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  copy:
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="10" height="10" rx="1.5" stroke="currentColor" stroke-width="1.75"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
-  more:
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18" cy="12" r="1.5" fill="currentColor"/></svg>',
+  copy: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="10" height="10" rx="1.5" stroke="currentColor" stroke-width="1.75"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+  more: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18" cy="12" r="1.5" fill="currentColor"/></svg>',
   chevron:
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   insertLeft:
@@ -186,12 +182,10 @@ export const MENU_ICONS = {
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 16V5M8 9l4-4 4 4M5 19h14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   images:
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="1.75"/><circle cx="9" cy="10" r="1.5" fill="currentColor"/><path d="m7 17 4-4 3 3 2-2 3 3" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  link:
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 0 0-7.07-7.07L10 5.93" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M14 11a5 5 0 0 0-7.07 0L5.52 12.4a5 5 0 0 0 7.07 7.07L14 18.07" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+  link: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 0 0-7.07-7.07L10 5.93" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M14 11a5 5 0 0 0-7.07 0L5.52 12.4a5 5 0 0 0 7.07 7.07L14 18.07" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
   resize:
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M14 4h6v6M10 20H4v-6M20 4 13 11M4 20l7-7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  alt:
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 18V6h6a4 4 0 0 1 0 8H4M14 18l3-12h1l3 12M15.2 14h4.6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  alt: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 18V6h6a4 4 0 0 1 0 8H4M14 18l3-12h1l3 12M15.2 14h4.6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   reset:
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 } as const;

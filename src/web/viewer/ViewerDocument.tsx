@@ -228,6 +228,7 @@ function StaticSearchShell({
         type="button"
         className="viewer-search-backdrop"
         aria-label="Close search"
+        tabIndex={-1}
       />
       <div
         className="viewer-search-dialog"
@@ -238,6 +239,7 @@ function StaticSearchShell({
         <input
           className="viewer-search-input"
           type="search"
+          aria-label="Search pages and headings"
           placeholder="Search pages and headings..."
           aria-autocomplete="list"
           aria-controls="viewer-search-results"

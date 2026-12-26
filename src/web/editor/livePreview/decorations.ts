@@ -1,13 +1,17 @@
 import { syntaxTree } from "@codemirror/language";
-import { blockSource, editBlockSource, fenceAt } from "../visual/extensions/blocks";
-import {highlightedLines} from "../../../shared/markdown/extensions/index.js";
-import { atomicBlocks, blockKeys, decorateBlocks } from "../visual/extensions/presentation";
-import {panelSelection,selectPanel} from "../visual/extensions/groups";
 import {
-  StateField,
-  type EditorState,
-  type Range,
-} from "@codemirror/state";
+  blockSource,
+  editBlockSource,
+  fenceAt,
+} from "../visual/extensions/blocks";
+import { highlightedLines } from "../../../shared/markdown/extensions/index.js";
+import {
+  atomicBlocks,
+  blockKeys,
+  decorateBlocks,
+} from "../visual/extensions/presentation";
+import { panelSelection, selectPanel } from "../visual/extensions/groups";
+import { StateField, type EditorState, type Range } from "@codemirror/state";
 import {
   Decoration,
   type Decoration as DecorationType,
@@ -24,10 +28,7 @@ import {
   resolveCodeCaptionRegion,
   TITLE_MARKER,
 } from "./codeBlockOps";
-import {
-  codeSourceField,
-  requestCodeSourceEffect,
-} from "./codeBlockSource";
+import { codeSourceField, requestCodeSourceEffect } from "./codeBlockSource";
 import {
   requestTableSourceEffect,
   tableSourceField,
@@ -143,15 +144,18 @@ class DoneEditingCodeWidget extends WidgetType {
       const from = view.state.field(codeSourceField);
       const fence = from === null ? undefined : fenceAt(view.state.doc, from);
       // Move the caret outside the lines the diagram is about to replace.
-      const after = fence?.diagram && fence.closing
-        ? Math.min(view.state.doc.length, fence.closing.to + 1)
-        : undefined;
+      const after =
+        fence?.diagram && fence.closing
+          ? Math.min(view.state.doc.length, fence.closing.to + 1)
+          : undefined;
       view.dispatch({
         effects: [
           requestCodeSourceEffect.of(null),
-          ...(after !== undefined && fence ? [EditorView.scrollIntoView(fence.opening.from, {y:"center"})] : []),
+          ...(after !== undefined && fence
+            ? [EditorView.scrollIntoView(fence.opening.from, { y: "center" })]
+            : []),
         ],
-        ...(after === undefined ? {} : {selection:{anchor:after}}),
+        ...(after === undefined ? {} : { selection: { anchor: after } }),
       });
     });
     return button;
@@ -278,10 +282,7 @@ export function buildDecorations(
       deco.push(hardBreak.range(start, end));
     }
 
-    if (
-      line.text.includes("|") &&
-      !/^\s*```/u.test(line.text)
-    ) {
+    if (line.text.includes("|") && !/^\s*```/u.test(line.text)) {
       const parsed = tryParseTable(doc, line.number);
       if (parsed !== null) {
         const last = doc.lineAt(parsed.to).number;
@@ -314,10 +315,19 @@ export function buildDecorations(
   tree.iterate({
     enter: (node) => {
       const name = node.name;
-      if (name !== "Document" && rawLines.has(doc.lineAt(node.from).number) &&
-          rawLines.has(doc.lineAt(node.to).number) &&
-          (doc.lineAt(node.from).number === doc.lineAt(node.to).number || name === "FencedCode")) return false;
-      if (name !== "Document" && tableLines.size && tableLines.has(doc.lineAt(node.from).number)) {
+      if (
+        name !== "Document" &&
+        rawLines.has(doc.lineAt(node.from).number) &&
+        rawLines.has(doc.lineAt(node.to).number) &&
+        (doc.lineAt(node.from).number === doc.lineAt(node.to).number ||
+          name === "FencedCode")
+      )
+        return false;
+      if (
+        name !== "Document" &&
+        tableLines.size &&
+        tableLines.has(doc.lineAt(node.from).number)
+      ) {
         return false;
       }
       switch (name) {
@@ -345,25 +355,29 @@ export function buildDecorations(
           deco.push(codeMark.range(node.from, node.to));
           break;
         case "Link": {
-          if (/^\[\s*\]\(/u.test(doc.sliceString(node.from, node.to))) return false;
-          const [open, close, destination, end] = node.node.getChildren("LinkMark");
+          if (/^\[\s*\]\(/u.test(doc.sliceString(node.from, node.to)))
+            return false;
+          const [open, close, destination, end] =
+            node.node.getChildren("LinkMark");
           const inline = open && close && destination && end;
           if (inline) {
             // One hidden suffix prevents End from landing between "](" and the URL.
             conceal(deco, open.from, open.to);
             conceal(deco, close.from, end.to);
           }
-          deco.push(Decoration.mark({
-            class: "cm-md-link",
-            attributes: inline
-              ? { "data-link-from": String(node.from) }
-              : {},
-          }).range(node.from, node.to));
+          deco.push(
+            Decoration.mark({
+              class: "cm-md-link",
+              attributes: inline ? { "data-link-from": String(node.from) } : {},
+            }).range(node.from, node.to),
+          );
           break;
         }
         case "Image": {
           const raw = doc.sliceString(node.from, node.to);
-          const match = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/u.exec(raw);
+          const match = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/u.exec(
+            raw,
+          );
           if (match !== null) {
             deco.push(
               Decoration.replace({
@@ -398,14 +412,11 @@ export function buildDecorations(
           break;
         }
         case "FencedCode": {
-          const fence=fenceAt(doc,node.from);
-          const highlighted=fence?highlightedLines(fence):undefined;
+          const fence = fenceAt(doc, node.from);
+          const highlighted = fence ? highlightedLines(fence) : undefined;
           const region = resolveCodeCaptionRegion(doc, node.from);
           if (region !== null) {
-            if (
-              region.titleFromLine !== null &&
-              region.titleToLine !== null
-            ) {
+            if (region.titleFromLine !== null && region.titleToLine !== null) {
               for (
                 let n = region.titleFromLine;
                 n <= region.titleToLine;
@@ -446,10 +457,15 @@ export function buildDecorations(
               Decoration.replace({
                 block: true,
                 widget: new CodeLanguageWidget(
-                  "mermaid", node.from, fence.opening.to, node.from, node.to,
+                  "mermaid",
+                  node.from,
+                  fence.opening.to,
+                  node.from,
+                  node.to,
                   region !== null && hasTitle(region),
                   region !== null && hasDescription(region),
-                  fence.title, fence.node.value,
+                  fence.title,
+                  fence.node.value,
                 ),
               }).range(node.from, node.to),
             );
@@ -467,10 +483,10 @@ export function buildDecorations(
           }
           const lastLineNumber = fenceLines[fenceLines.length - 1];
           const lastLineText =
-            lastLineNumber === undefined
-              ? ""
-              : doc.line(lastLineNumber).text;
-          const closingFenceCollapsed = fence ? !!fence.closing : /^(?:```+|~~~+)\s*$/u.test(lastLineText);
+            lastLineNumber === undefined ? "" : doc.line(lastLineNumber).text;
+          const closingFenceCollapsed = fence
+            ? !!fence.closing
+            : /^(?:```+|~~~+)\s*$/u.test(lastLineText);
           const visualLastIndex = closingFenceCollapsed
             ? fenceLines.length - 2
             : fenceLines.length - 1;
@@ -508,15 +524,21 @@ export function buildDecorations(
               deco.push(collapsedLine.range(line.from));
               continue;
             }
-            if(fence){
-              const attributes:Record<string,string>={};
-              if(fence.lineNumbers){
-                attributes["data-line"]=String(fence.start+index-1);
-                attributes.style="--ld-digits:"+String(String(fence.start+fence.lines-1).length);
+            if (fence) {
+              const attributes: Record<string, string> = {};
+              if (fence.lineNumbers) {
+                attributes["data-line"] = String(fence.start + index - 1);
+                attributes.style =
+                  "--ld-digits:" +
+                  String(String(fence.start + fence.lines - 1).length);
               }
-              const classes=[fence.wrap?"ld-code-wrap":"cm-md-no-wrap"];
-              if(highlighted?.has(index))classes.push("ld-code-highlight");
-              deco.push(Decoration.line({class:classes.join(" "),attributes}).range(line.from));
+              const classes = [fence.wrap ? "ld-code-wrap" : "cm-md-no-wrap"];
+              if (highlighted?.has(index)) classes.push("ld-code-highlight");
+              deco.push(
+                Decoration.line({ class: classes.join(" "), attributes }).range(
+                  line.from,
+                ),
+              );
             }
             if (index === visualLastIndex) {
               deco.push(codeLastLine.range(line.from));
@@ -537,7 +559,7 @@ export function buildDecorations(
 }
 
 export function createLivePreview(options: LivePreviewOptions) {
-  const diagramRanges = new WeakMap<DecorationSet,DecorationSet>();
+  const diagramRanges = new WeakMap<DecorationSet, DecorationSet>();
   const decorationsField = StateField.define<DecorationSet>({
     create(state) {
       return buildDecorations(state, options);
@@ -557,14 +579,17 @@ export function createLivePreview(options: LivePreviewOptions) {
     },
     provide: (field) => [
       EditorView.decorations.from(field),
-      EditorView.atomicRanges.of(view => {
+      EditorView.atomicRanges.of((view) => {
         const all = view.state.field(field);
         const cached = diagramRanges.get(all);
         if (cached) return cached;
         const atoms: Range<DecorationType>[] = [];
         all.between(0, view.state.doc.length, (from, _to, value) => {
-          const {widget} = value.spec as {widget?: WidgetType};
-          if (widget instanceof CodeLanguageWidget && widget.diagramSource !== undefined)
+          const { widget } = value.spec as { widget?: WidgetType };
+          if (
+            widget instanceof CodeLanguageWidget &&
+            widget.diagramSource !== undefined
+          )
             atoms.push(Decoration.replace({}).range(from, widget.blockTo));
         });
         const ranges = Decoration.set(atoms, true);
@@ -574,5 +599,13 @@ export function createLivePreview(options: LivePreviewOptions) {
     ],
   });
 
-  return [tableSourceField, codeSourceField, blockSource, panelSelection, decorationsField, atomicBlocks, blockKeys];
+  return [
+    tableSourceField,
+    codeSourceField,
+    blockSource,
+    panelSelection,
+    decorationsField,
+    atomicBlocks,
+    blockKeys,
+  ];
 }

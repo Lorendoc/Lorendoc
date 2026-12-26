@@ -16,11 +16,7 @@ import {
   EditorState,
   type Extension,
 } from "@codemirror/state";
-import {
-  EditorView,
-  keymap,
-  type ViewUpdate,
-} from "@codemirror/view";
+import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import {
   forwardRef,
   useEffect,
@@ -42,7 +38,10 @@ import {
   undoEdit,
   wrapSelection,
 } from "./commands/format";
-import { getFocusedTableCell, type InsertionTarget } from "./livePreview/tableFocus";
+import {
+  getFocusedTableCell,
+  type InsertionTarget,
+} from "./livePreview/tableFocus";
 import {
   createMarkdownLanguage,
   type EditorPresentation,
@@ -74,7 +73,9 @@ function updatedSource(previous: string, update: ViewUpdate): string {
   let result = "";
   let cursor = 0;
   update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
-    result += previous.slice(cursor, offset(from)) + inserted.sliceString(0, inserted.length, separator);
+    result +=
+      previous.slice(cursor, offset(from)) +
+      inserted.sliceString(0, inserted.length, separator);
     cursor = offset(to);
   });
   return result + previous.slice(cursor);
@@ -112,15 +113,21 @@ export interface LinkTarget extends InsertionTarget {
 }
 
 // A URL can occur in the label too. Only inspect the destination after "](".
-function inlineLink(node: ReturnType<typeof syntaxTree>["topNode"], source: string) {
+function inlineLink(
+  node: ReturnType<typeof syntaxTree>["topNode"],
+  source: string,
+) {
   const [, endLabel, open, close] = node.getChildren("LinkMark");
   if (!endLabel || !open || !close) return null;
-  const destination = node.getChildren("URL").find((url) => url.from >= open.to);
+  const destination = node
+    .getChildren("URL")
+    .find((url) => url.from >= open.to);
   const raw = destination ? source.slice(destination.from, destination.to) : "";
   return {
     originalLabel: source.slice(node.from + 1, endLabel.from),
     originalDestination: raw,
-    url: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1).trim() : raw,
+    url:
+      raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1).trim() : raw,
     titleSuffix: destination ? source.slice(destination.to, close.from) : "",
   };
 }
@@ -152,13 +159,15 @@ export const MarkdownEditor = forwardRef<
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<EditorView | null>(null);
-  const editedLinkRef = useRef<{ from: number; to: number; source: string } | null>(null);
+  const editedLinkRef = useRef<{
+    from: number;
+    to: number;
+    source: string;
+  } | null>(null);
   const onChangeRef = useRef(onChange);
   const onCursorRef = useRef(onCursorChange);
   const onImageDropRef = useRef(onImageDrop);
-  const resolveImageSrcRef = useRef(
-    resolveImageSrc ?? ((src: string) => src),
-  );
+  const resolveImageSrcRef = useRef(resolveImageSrc ?? ((src: string) => src));
   const valueRef = useRef(value);
   const sourceRef = useRef(value);
   const presentationCompartment = useMemo(() => new Compartment(), []);
@@ -238,12 +247,17 @@ export const MarkdownEditor = forwardRef<
           if (name !== "Link") return;
           const link = inlineLink(node, source);
           if (link && (!link.originalLabel.trim() || !link.url)) {
-            changes.push({ from, to, insert: link.originalLabel.trim() ? link.originalLabel : "" });
+            changes.push({
+              from,
+              to,
+              insert: link.originalLabel.trim() ? link.originalLabel : "",
+            });
             return false;
           }
         },
       });
-      if (changes.length) view.dispatch({ changes, annotations: isolateHistory.of("full") });
+      if (changes.length)
+        view.dispatch({ changes, annotations: isolateHistory.of("full") });
     },
     markSaveBoundary() {
       editorRef.current?.dispatch({ annotations: isolateHistory.of("full") });
@@ -278,7 +292,7 @@ export const MarkdownEditor = forwardRef<
     },
     openContainerMenu(anchor) {
       const view = editorRef.current;
-      if (view) containerMenu(view,anchor);
+      if (view) containerMenu(view, anchor);
     },
     insertCodeBlock(language) {
       const view = editorRef.current;
@@ -470,7 +484,10 @@ export const MarkdownEditor = forwardRef<
       changes: { from: 0, to: view.state.doc.length, insert: value },
       annotations: loadedSource.of(value),
       selection: EditorSelection.cursor(
-        Math.min(view.state.selection.main.head, view.state.toText(value).length),
+        Math.min(
+          view.state.selection.main.head,
+          view.state.toText(value).length,
+        ),
       ),
     });
   }, [value]);
@@ -480,18 +497,29 @@ export const MarkdownEditor = forwardRef<
       ref={hostRef}
       onClickCapture={(event) => {
         const view = editorRef.current;
-        if (!view || presentation !== "visual" || !onEditLink ||
-            !(event.target instanceof Element) || !view.state.selection.main.empty) return;
+        if (
+          !view ||
+          presentation !== "visual" ||
+          !onEditLink ||
+          !(event.target instanceof Element) ||
+          !view.state.selection.main.empty
+        )
+          return;
         const mark = event.target.closest<HTMLElement>("[data-link-from]");
         if (!mark) return;
         const from = Number(mark.dataset.linkFrom);
         const { doc } = view.state;
         let current = syntaxTree(view.state).resolveInner(from, 1);
-        while (current.parent && current.name !== "Link") current = current.parent;
+        while (current.parent && current.name !== "Link")
+          current = current.parent;
         if (current.name !== "Link" || current.from !== from) return;
         const link = inlineLink(current, doc.toString());
         if (!link) return;
-        const range = { from, to: current.to, source: doc.sliceString(from, current.to) };
+        const range = {
+          from,
+          to: current.to,
+          source: doc.sliceString(from, current.to),
+        };
         editedLinkRef.current = range;
         event.preventDefault();
         onEditLink({
@@ -499,7 +527,8 @@ export const MarkdownEditor = forwardRef<
           from,
           text: link.originalLabel.replace(/\\([\\[\]])/gu, "$1"),
           insert(markdown) {
-            if (editorRef.current !== view || editedLinkRef.current !== range) return false;
+            if (editorRef.current !== view || editedLinkRef.current !== range)
+              return false;
             editedLinkRef.current = null;
             if (range.source !== markdown) {
               view.dispatch({
@@ -514,7 +543,11 @@ export const MarkdownEditor = forwardRef<
         });
       }}
       onPasteCapture={(event) => {
-        if (!(event.target instanceof Element) || !event.target.closest("td, th")) return;
+        if (
+          !(event.target instanceof Element) ||
+          !event.target.closest("td, th")
+        )
+          return;
         const image = Array.from(event.clipboardData.files).find((file) =>
           file.type.startsWith("image/"),
         );

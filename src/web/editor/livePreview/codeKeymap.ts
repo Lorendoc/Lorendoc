@@ -79,7 +79,9 @@ export function createCodeKeymap(): KeyBinding[] {
           return false;
         }
         const line = view.state.doc.lineAt(head);
-        const closing = view.state.doc.lineAt(Math.max(fence.from, fence.to - 1));
+        const closing = view.state.doc.lineAt(
+          Math.max(fence.from, fence.to - 1),
+        );
         if (line.number === closing.number || head >= fence.to - 1) {
           return exitCodeBlockDown(view);
         }

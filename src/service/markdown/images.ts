@@ -45,9 +45,9 @@ function applyParsedSize(node: ImageLikeNode, alt: string): void {
   };
 }
 
-function parseSizeSuffix(alt: string):
-  | { alt: string; width?: string; height?: string }
-  | undefined {
+function parseSizeSuffix(
+  alt: string,
+): { alt: string; width?: string; height?: string } | undefined {
   const match = SIZE_SUFFIX_PATTERN.exec(alt);
   if (match === null) {
     return undefined;

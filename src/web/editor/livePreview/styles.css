@@ -75,7 +75,8 @@
   padding-top: 0.45rem;
 }
 
-.cm-line:is(.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6) .cm-md-strong {
+.cm-line:is(.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6)
+  .cm-md-strong {
   font-weight: 900;
 }
 
@@ -564,7 +565,9 @@
 
 .cm-md-image-resize-popover output {
   white-space: nowrap;
-  font: 600 14px/1.3 system-ui, sans-serif;
+  font:
+    600 14px/1.3 system-ui,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -585,7 +588,9 @@
   height: 22px;
   margin: -4px 9px 0;
   color: var(--color-text-muted);
-  font: 11px/1.4 system-ui, sans-serif;
+  font:
+    11px/1.4 system-ui,
+    sans-serif;
 }
 
 .cm-md-image-ticks span {
@@ -611,7 +616,9 @@
   align-items: center;
   gap: 7px;
   white-space: nowrap;
-  font: 13px/1.5 system-ui, sans-serif;
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
   cursor: pointer;
 }
 
@@ -675,7 +682,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 6px 0 8px;
-  font: 13px/1.2 system-ui, sans-serif;
+  font:
+    13px/1.2 system-ui,
+    sans-serif;
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -687,7 +696,9 @@
   margin-left: auto;
 }
 
-.cm-md-visual .cm-line.cm-md-no-wrap { white-space: pre; }
+.cm-md-visual .cm-line.cm-md-no-wrap {
+  white-space: pre;
+}
 .cm-md-fence-title {
   background: transparent;
   border: none;
@@ -708,46 +719,81 @@
   background: var(--color-surface-elevated);
   box-shadow: var(--shadow-soft);
 }
-.ld-code-settings::backdrop { background: rgb(0 0 0 / 45%); }
-.ld-code-settings form, .ld-code-settings label {
-  display: grid;
-  gap: .45rem;
-  font-size: .88rem;
+.ld-code-settings::backdrop {
+  background: rgb(0 0 0 / 45%);
 }
-.ld-code-settings form { gap: .9rem; }
-.ld-code-settings h3 { margin: 0; font-size: 1.1rem; }
-.ld-code-settings small { margin-top: -.5rem; color: var(--color-text-muted); }
+.ld-code-settings form,
+.ld-code-settings label {
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+}
+.ld-code-settings form {
+  gap: 0.9rem;
+}
+.ld-code-settings h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.ld-code-settings small {
+  margin-top: -0.5rem;
+  color: var(--color-text-muted);
+}
 .ld-code-settings label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
   cursor: pointer;
 }
-.ld-code-settings input[type="checkbox"] { accent-color: var(--color-accent); margin:0; }
-.ld-code-settings input:not([type="checkbox"]), .ld-code-settings button {
+.ld-code-settings input[type="checkbox"] {
+  accent-color: var(--color-accent);
+  margin: 0;
+}
+.ld-code-settings input:not([type="checkbox"]),
+.ld-code-settings button {
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
-  padding: .5rem .7rem;
+  padding: 0.5rem 0.7rem;
   border-radius: 6px;
   color: inherit;
   font: inherit;
 }
-.ld-code-settings input:disabled { opacity: .5; }
-.ld-code-settings form > div { display: flex; justify-content: flex-end; gap: .6rem; }
-.ld-code-settings button { cursor: pointer; }
-.ld-code-settings button[type="submit"] { background: var(--color-accent); color: white; }
-.ld-diagram-editor { width: min(46rem, 85vw); max-height: 85vh; }
+.ld-code-settings input:disabled {
+  opacity: 0.5;
+}
+.ld-code-settings form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+.ld-code-settings button {
+  cursor: pointer;
+}
+.ld-code-settings button[type="submit"] {
+  background: var(--color-accent);
+  color: white;
+}
+.ld-diagram-editor {
+  width: min(46rem, 85vw);
+  max-height: 85vh;
+}
 .ld-diagram-editor textarea {
   min-height: 10rem;
   resize: vertical;
-  padding: .8rem;
+  padding: 0.8rem;
   background: var(--color-surface);
   color: inherit;
   border: 1px solid var(--color-border-strong);
-  border-radius: .45rem;
-  font: .9rem/1.6 ui-monospace, monospace;
+  border-radius: 0.45rem;
+  font:
+    0.9rem/1.6 ui-monospace,
+    monospace;
 }
-.ld-diagram-editor .ld-diagram img { max-height: 32vh; }
-.ld-diagram-editor .ld-diagram-toggle { display: none; }
+.ld-diagram-editor .ld-diagram img {
+  max-height: 32vh;
+}
+.ld-diagram-editor .ld-diagram-toggle {
+  display: none;
+}
 
 .cm-md-code-lang {
   display: inline-flex;

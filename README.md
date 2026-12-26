@@ -56,27 +56,6 @@ npm start
 One Fastify process serves the web application and REST API from
 `http://127.0.0.1:3000` by default.
 
-## Deployment
-
-Start the application with Docker Compose using `docker compose up -d --build`.
-The editor is available at `http://127.0.0.1:3000`. Set `LORENDOC_PORT` to
-change the host port. Compose stores projects and exports in the named
-`lorendoc-data` volume. Preserve that volume when updating the application. Back
-up the volume with the application stopped. To restore, stop the application,
-restore the backup into a fresh volume, then restart and verify the project list
-before switching traffic.
-
-For folder exports outside the data volume, mount a writable directory at
-`/exports` and set `EXPORT_DIR=/exports` in the Compose service. Bind-mounted
-directories must be writable by the runtime user. The default Compose port binds
-to loopback. Keep the editor behind an access-controlled endpoint when deploying
-it on a shared host.
-
-Build a static site from a project already stored in the flat project layout.
-The output directory must be new, outside the data directory and under an
-existing parent. Use a copy of the input data when another process is building
-or editing the same project.
-
 ```bash
 npm run build
 node dist/service/build-site.js --data-dir data --project docs --output website

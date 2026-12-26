@@ -1,7 +1,7 @@
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import {fenceAt} from "../visual/extensions/blocks";
-import {codePanelAction} from "../visual/extensions/groups";
+import { fenceAt } from "../visual/extensions/blocks";
+import { codePanelAction } from "../visual/extensions/groups";
 
 export const TITLE_MARKER = "%% title";
 export const DESCRIPTION_OPEN = "%% description";
@@ -45,10 +45,15 @@ export function findFenceAround(
   pos: number,
 ): { from: number; to: number; fromLine: number; toLine: number } | null {
   const startLine = doc.lineAt(Math.max(0, Math.min(pos, doc.length))).number;
-  const parsed=fenceAt(doc,pos);
-  if(parsed?.closing){
-    const end=doc.lineAt(parsed.closing.from);
-    return {from:doc.line(startLine).from,to:end.to,fromLine:startLine,toLine:end.number};
+  const parsed = fenceAt(doc, pos);
+  if (parsed?.closing) {
+    const end = doc.lineAt(parsed.closing.from);
+    return {
+      from: doc.line(startLine).from,
+      to: end.to,
+      fromLine: startLine,
+      toLine: end.number,
+    };
   }
   let openLine = -1;
   for (let n = startLine; n >= 1; n -= 1) {
@@ -116,7 +121,11 @@ export function resolveCodeCaptionRegion(
         let ok = true;
         for (let k = n + 1; k < fence.fromLine; k += 1) {
           const t = doc.line(k).text.trim();
-          if (t === DESCRIPTION_OPEN || t === DESCRIPTION_CLOSE || isFenceOpen(t)) {
+          if (
+            t === DESCRIPTION_OPEN ||
+            t === DESCRIPTION_CLOSE ||
+            isFenceOpen(t)
+          ) {
             ok = false;
             break;
           }
@@ -135,7 +144,12 @@ export function resolveCodeCaptionRegion(
       }
       // Stop if we hit another structural marker
       const t = lineText(doc, n);
-      if (t === DESCRIPTION_CLOSE || t === DESCRIPTION_OPEN || isFenceClose(t)||t.startsWith(":::")) {
+      if (
+        t === DESCRIPTION_CLOSE ||
+        t === DESCRIPTION_OPEN ||
+        isFenceClose(t) ||
+        t.startsWith(":::")
+      ) {
         break;
       }
     }
@@ -155,7 +169,8 @@ export function resolveCodeCaptionRegion(
       descriptionMarkerLine = next;
       let close = -1;
       for (let n = next + 1; n <= doc.lines; n += 1) {
-        if(isFenceOpen(lineText(doc,n))||lineText(doc,n).startsWith(":::"))break;
+        if (isFenceOpen(lineText(doc, n)) || lineText(doc, n).startsWith(":::"))
+          break;
         if (lineText(doc, n) === DESCRIPTION_CLOSE) {
           close = n;
           break;
@@ -198,7 +213,10 @@ export function hasTitle(region: CodeCaptionRegion): boolean {
 }
 
 export function hasDescription(region: CodeCaptionRegion): boolean {
-  return region.descriptionMarkerLine !== null && region.descriptionCloseLine !== null;
+  return (
+    region.descriptionMarkerLine !== null &&
+    region.descriptionCloseLine !== null
+  );
 }
 
 export function addTitle(view: EditorView, fenceFrom: number): void {
@@ -242,11 +260,7 @@ export function addDescription(view: EditorView, fenceFrom: number): void {
     selection: {
       anchor: region.fenceTo + 2 + DESCRIPTION_OPEN.length + 1,
       head:
-        region.fenceTo +
-        2 +
-        DESCRIPTION_OPEN.length +
-        1 +
-        "Description".length,
+        region.fenceTo + 2 + DESCRIPTION_OPEN.length + 1 + "Description".length,
     },
     scrollIntoView: true,
   });

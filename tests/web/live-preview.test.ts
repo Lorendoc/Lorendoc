@@ -42,7 +42,9 @@ function visibleLineText(view: EditorView, lineNumber: number): string {
   return view.state.sliceDoc(line.from, line.to);
 }
 
-function widgetName(value: { spec: { widget?: { constructor: { name: string } } } }): string | null {
+function widgetName(value: {
+  spec: { widget?: { constructor: { name: string } } };
+}): string | null {
   const widget = value.spec.widget;
   return widget === undefined ? null : widget.constructor.name;
 }
@@ -160,7 +162,9 @@ describe("stable WYSIWYG decorations", () => {
           }
         },
       );
-      return ranges.map(([from, to]) => `${String(from)}:${String(to)}`).join(",");
+      return ranges
+        .map(([from, to]) => `${String(from)}:${String(to)}`)
+        .join(",");
     };
     const withCaretInParagraph = collectHidden(view.state);
     view.dispatch({ selection: EditorSelection.cursor(0) });
@@ -230,12 +234,27 @@ describe("stable WYSIWYG decorations", () => {
   });
 
   it("keeps literal Markdown in fences and leaves the body selectable", () => {
-    const body = ["# example", "%% title", "| A | B |", "| --- | --- |", "- item"];
+    const body = [
+      "# example",
+      "%% title",
+      "| A | B |",
+      "| --- | --- |",
+      "- item",
+    ];
     const view = createVisualView(["```md", ...body, "```"].join("\n"));
     views.push(view);
-    expect(view.dom.querySelector(".cm-md-code-chrome")?.parentElement).toBe(view.contentDOM);
-    expect(view.dom.querySelector(".cm-md-table-wrap, .cm-md-h1, .cm-md-bullet")).toBeNull();
-    expect(Array.from(view.dom.querySelectorAll(".cm-md-code-body"), el => el.textContent)).toEqual(body);
+    expect(view.dom.querySelector(".cm-md-code-chrome")?.parentElement).toBe(
+      view.contentDOM,
+    );
+    expect(
+      view.dom.querySelector(".cm-md-table-wrap, .cm-md-h1, .cm-md-bullet"),
+    ).toBeNull();
+    expect(
+      Array.from(
+        view.dom.querySelectorAll(".cm-md-code-body"),
+        (el) => el.textContent,
+      ),
+    ).toEqual(body);
     view.dispatch({ effects: requestCodeSourceEffect.of(0) });
     for (const insert of ["x", "y"]) {
       view.dispatch({ changes: { from: 6, insert } });
@@ -243,7 +262,9 @@ describe("stable WYSIWYG decorations", () => {
       expect(view.dom.querySelector(".cm-md-code-chrome")).toBeNull();
     }
     view.dispatch({ effects: requestCodeSourceEffect.of(null) });
-    expect(view.dom.querySelector(".cm-md-code-body")?.textContent).toBe("yx# example");
+    expect(view.dom.querySelector(".cm-md-code-body")?.textContent).toBe(
+      "yx# example",
+    );
   });
 
   it("does not turn a mismatched separator into a table", () => {

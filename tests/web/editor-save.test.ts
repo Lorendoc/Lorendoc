@@ -14,6 +14,7 @@ const page = { id: "intro", slug: "intro", file: "intro.md", title: "Intro" };
 const other = { id: "next", slug: "next", file: "next.md", title: "Next" };
 const project = { slug: "docs", title: "Docs", createdAt: "", updatedAt: "" };
 let root: Root;
+let selectionChangeTimer: ReturnType<typeof setTimeout> | undefined;
 
 function find(selector: string) {
   const element = document.querySelector<HTMLElement>(selector);
@@ -39,6 +40,19 @@ async function mount(
   assets: Awaited<ReturnType<typeof api.listAssets>> = [],
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const dispatch = document.dispatchEvent.bind(document);
+  // Browsers schedule selectionchange after the current update. happy-dom
+  // dispatches it synchronously, which can reenter a CodeMirror transaction.
+  vi.spyOn(document, "dispatchEvent").mockImplementation((event) => {
+    if (event.type !== "selectionchange") return dispatch(event);
+    if (selectionChangeTimer === undefined) {
+      selectionChangeTimer = setTimeout(() => {
+        selectionChangeTimer = undefined;
+        dispatch(event);
+      }, 0);
+    }
+    return true;
+  });
   window.history.replaceState(null, "", "/projects/docs/pages/intro");
   vi.spyOn(api, "listProjects").mockResolvedValue([project]);
   vi.spyOn(api, "getNavigation").mockResolvedValue({
@@ -72,6 +86,8 @@ afterEach(async () => {
   await run(() => {
     root.unmount();
   });
+  clearTimeout(selectionChangeTimer);
+  selectionChangeTimer = undefined;
   document.body.replaceChildren();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -94,7 +110,10 @@ it("saves a visual callout title without changing surrounding line endings", asy
   });
   await run(shortcut);
   expect(save).toHaveBeenCalledWith(
-    "docs", "intro", source.replace(":::info",":::info[Новости]"), "r1",
+    "docs",
+    "intro",
+    source.replace(":::info", ":::info[Новости]"),
+    "r1",
   );
 });
 

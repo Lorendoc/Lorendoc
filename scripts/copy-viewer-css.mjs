@@ -8,7 +8,10 @@ const targetDir = join(root, "dist/viewer-static");
 const target = join(targetDir, "viewer.css");
 
 await mkdir(targetDir, { recursive: true });
-await copyFile(join(root,"node_modules/mermaid/dist/mermaid.min.js"),join(targetDir,"mermaid.min.js"));
+await copyFile(
+  join(root, "node_modules/mermaid/dist/mermaid.min.js"),
+  join(targetDir, "mermaid.min.js"),
+);
 const extensions = join(root, "src/web/content/extensions/extensions.css");
 await writeFile(
   target,

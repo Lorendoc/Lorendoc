@@ -49,9 +49,7 @@ export function loadEditorThemePreference(): EditorThemePreference {
   return "system";
 }
 
-export function saveEditorThemePreference(
-  theme: EditorThemePreference,
-): void {
+export function saveEditorThemePreference(theme: EditorThemePreference): void {
   if (typeof window === "undefined") {
     return;
   }

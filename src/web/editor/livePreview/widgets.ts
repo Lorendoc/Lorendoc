@@ -21,10 +21,14 @@ import {
   removeTitle,
 } from "./codeBlockOps";
 import { requestCodeSourceEffect } from "./codeBlockSource";
-import {openCodeSettings,settingsOf,updateCodeSettings} from "../visual/extensions/codeMetadata";
-import {blocks, fenceAt} from "../visual/extensions/blocks";
-import {mountDiagram} from "../../content/extensions/diagrams";
-import {editDiagram} from "../visual/extensions/diagramEditor";
+import {
+  openCodeSettings,
+  settingsOf,
+  updateCodeSettings,
+} from "../visual/extensions/codeMetadata";
+import { blocks, fenceAt } from "../visual/extensions/blocks";
+import { mountDiagram } from "../../content/extensions/diagrams";
+import { editDiagram } from "../visual/extensions/diagramEditor";
 
 export class BulletWidget extends WidgetType {
   override eq(): boolean {
@@ -238,8 +242,16 @@ export class ImageWidget extends WidgetType {
     const availableWidth = (): number => {
       const content = view.contentDOM;
       const style = getComputedStyle(content);
-      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-      return Math.max(1, Math.round(content.clientWidth - padding) || img.width || img.naturalWidth || 400);
+      const padding =
+        (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0);
+      return Math.max(
+        1,
+        Math.round(content.clientWidth - padding) ||
+          img.width ||
+          img.naturalWidth ||
+          400,
+      );
     };
     let keepAspect = this.height === null;
     let fixedHeight = this.height;
@@ -251,7 +263,11 @@ export class ImageWidget extends WidgetType {
     let popover: HTMLElement | null = null;
     let sizeBadge: HTMLElement | null = null;
 
-    const applyAlt = (nextWidth: number | null, nextAlt = this.alt, height = keepAspect ? null : fixedHeight): void => {
+    const applyAlt = (
+      nextWidth: number | null,
+      nextAlt = this.alt,
+      height = keepAspect ? null : fixedHeight,
+    ): void => {
       const nextSerialized = serializeLorendocImageAlt({
         alt: nextAlt,
         width: nextWidth,
@@ -271,7 +287,11 @@ export class ImageWidget extends WidgetType {
       );
       if (!replacement) return;
       resizePanels.get(replacement)?.();
-      replacement.querySelector<HTMLInputElement>('input[type="' + control.type + '"][name="' + control.name + '"]')?.focus({ preventScroll: true });
+      replacement
+        .querySelector<HTMLInputElement>(
+          'input[type="' + control.type + '"][name="' + control.name + '"]',
+        )
+        ?.focus({ preventScroll: true });
     };
 
     const closePopover = (): void => {
@@ -314,18 +334,27 @@ export class ImageWidget extends WidgetType {
         for (const mark of [15, 30, 50, 75, 100]) {
           const tick = document.createElement("span");
           tick.textContent = String(mark);
-          tick.style.left = String((mark - 15) * 100 / 85) + "%";
+          tick.style.left = String(((mark - 15) * 100) / 85) + "%";
           ticks.append(tick);
         }
         const update = (pixels: number): void => {
-          const percent = Math.round(pixels * 100 / maximum());
+          const percent = Math.round((pixels * 100) / maximum());
           input.value = String(percent);
           const title = axis === "width" ? "Width" : "Height";
-          output.value = title + " " + String(percent) + "% \u00b7 " + String(pixels) + " px";
+          output.value =
+            title +
+            " " +
+            String(percent) +
+            "% \u00b7 " +
+            String(pixels) +
+            " px";
           input.setAttribute("aria-valuetext", output.value);
         };
         input.addEventListener("input", () => {
-          const pixels = Math.max(1, Math.round(maximum() * Number(input.value) / 100));
+          const pixels = Math.max(
+            1,
+            Math.round((maximum() * Number(input.value)) / 100),
+          );
           if (axis === "height") fixedHeight = pixels;
           preview(axis === "width" ? pixels : img.width);
           update(pixels);
@@ -337,15 +366,22 @@ export class ImageWidget extends WidgetType {
       };
       const width = makeScale("width", availableWidth);
       const height = makeScale("height", () => {
-        const ratio = img.naturalWidth ? img.naturalHeight / img.naturalWidth : 1;
+        const ratio = img.naturalWidth
+          ? img.naturalHeight / img.naturalWidth
+          : 1;
         return Math.max(1, Math.round(availableWidth() * ratio));
       });
       const updateHeight = (): void => {
-        height.output.hidden = height.input.hidden = height.ticks.hidden = keepAspect;
+        height.output.hidden =
+          height.input.hidden =
+          height.ticks.hidden =
+            keepAspect;
         if (fixedHeight !== null) height.update(fixedHeight);
       };
       const refresh = (): void => {
-        width.update(Math.round(img.getBoundingClientRect().width) || img.width);
+        width.update(
+          Math.round(img.getBoundingClientRect().width) || img.width,
+        );
         updateHeight();
       };
       refresh();
@@ -356,7 +392,12 @@ export class ImageWidget extends WidgetType {
       aspectInput.checked = keepAspect;
       aspectInput.addEventListener("change", () => {
         keepAspect = aspectInput.checked;
-        fixedHeight = keepAspect ? null : Math.max(1, Math.round(img.getBoundingClientRect().height) || img.height);
+        fixedHeight = keepAspect
+          ? null
+          : Math.max(
+              1,
+              Math.round(img.getBoundingClientRect().height) || img.height,
+            );
         if (keepAspect) {
           img.removeAttribute("height");
           if (this.height !== null) commitSize(aspectInput);
@@ -364,8 +405,15 @@ export class ImageWidget extends WidgetType {
         updateHeight();
       });
       aspect.append(aspectInput, document.createTextNode("Keep aspect ratio"));
-      panel.append(width.output, width.input, width.ticks, aspect,
-        height.output, height.input, height.ticks);
+      panel.append(
+        width.output,
+        width.input,
+        width.ticks,
+        aspect,
+        height.output,
+        height.input,
+        height.ticks,
+      );
       wrap.append(panel);
       popover = panel;
       wrap.classList.add("is-selected");
@@ -373,9 +421,17 @@ export class ImageWidget extends WidgetType {
     };
 
     resizePanels.set(wrap, openResizePopover);
-    overlay.addEventListener("click", (event) => {
-      if (!(event.target instanceof Element && event.target.closest('[aria-label="Resize"]'))) closePopover();
-    }, true);
+    overlay.addEventListener(
+      "click",
+      (event) => {
+        if (!(
+          event.target instanceof Element &&
+          event.target.closest('[aria-label="Resize"]')
+        ))
+          closePopover();
+      },
+      true,
+    );
     overlay.append(
       iconButton("cm-md-image-action", "Resize", MENU_ICONS.resize, () => {
         openResizePopover();
@@ -415,7 +471,13 @@ export class ImageWidget extends WidgetType {
       const startWidth = img.getBoundingClientRect().width;
       const max = availableWidth();
       const onMove = (moveEvent: MouseEvent): void => {
-        const next = Math.min(max, Math.max(Math.round(max * 0.15), Math.round(startWidth + moveEvent.clientX - startX)));
+        const next = Math.min(
+          max,
+          Math.max(
+            Math.round(max * 0.15),
+            Math.round(startWidth + moveEvent.clientX - startX),
+          ),
+        );
         preview(next);
         showSizeBadge(next);
       };
@@ -440,7 +502,11 @@ export class ImageWidget extends WidgetType {
     };
 
     wrap.addEventListener("click", (event) => {
-      if (event.target instanceof Element && event.target.closest(".cm-md-image-resize-popover")) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".cm-md-image-resize-popover")
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       closePopover();
@@ -524,8 +590,8 @@ export class CodeLanguageWidget extends WidgetType {
       other.blockFrom === this.blockFrom &&
       other.blockTo === this.blockTo &&
       other.hasTitle === this.hasTitle &&
-      other.metadataTitle===this.metadataTitle &&
-      other.diagramSource===this.diagramSource &&
+      other.metadataTitle === this.metadataTitle &&
+      other.diagramSource === this.diagramSource &&
       other.hasDescription === this.hasDescription
     );
   }
@@ -613,22 +679,35 @@ export class CodeLanguageWidget extends WidgetType {
       "Code block options",
       MENU_ICONS.more,
       () => {
-        const group = blocks(view.state.doc).find(n => n.name === "code-tabs" &&
-          n.body.from <= this.blockFrom && this.blockFrom < n.body.to);
+        const group = blocks(view.state.doc).find(
+          (n) =>
+            n.name === "code-tabs" &&
+            n.body.from <= this.blockFrom &&
+            this.blockFrom < n.body.to,
+        );
         const items: MenuItem[] = [
           {
             label: "Code settings",
-            run: () => { openCodeSettings(view, this.blockFrom, this.hasTitle); },
+            run: () => {
+              openCodeSettings(view, this.blockFrom, this.hasTitle);
+            },
           },
           {
-            label: this.hasTitle || this.metadataTitle ? "Remove title" : "Add title",
+            label:
+              this.hasTitle || this.metadataTitle
+                ? "Remove title"
+                : "Add title",
             icon: MENU_ICONS.title,
             run: () => {
               if (this.hasTitle) {
                 removeTitle(view, this.blockFrom);
               } else if (this.metadataTitle) {
                 const fence = fenceAt(view.state.doc, this.blockFrom);
-                if (fence) updateCodeSettings(view, fence, {...settingsOf(fence),title:""});
+                if (fence)
+                  updateCodeSettings(view, fence, {
+                    ...settingsOf(fence),
+                    title: "",
+                  });
               } else {
                 addTitleOp(view, this.blockFrom);
               }
@@ -669,7 +748,9 @@ export class CodeLanguageWidget extends WidgetType {
           { kind: "separator" },
           {
             label: "Delete block",
-            disabled: group?.children.filter(child => child.type === "code").length === 1,
+            disabled:
+              group?.children.filter((child) => child.type === "code")
+                .length === 1,
             icon: MENU_ICONS.trash,
             danger: true,
             run: () => {
@@ -692,36 +773,40 @@ export class CodeLanguageWidget extends WidgetType {
 
     actions.append(copy, more);
     header.append(langButton);
-    if(this.metadataTitle&&!this.hasTitle){
-      const title=document.createElement("button");
-      title.type="button";
-      title.className="cm-md-fence-title";
-      title.textContent=this.metadataTitle;
-      title.title="Edit code settings";
-      title.onclick=()=> { openCodeSettings(view,this.blockFrom,false); };
+    if (this.metadataTitle && !this.hasTitle) {
+      const title = document.createElement("button");
+      title.type = "button";
+      title.className = "cm-md-fence-title";
+      title.textContent = this.metadataTitle;
+      title.title = "Edit code settings";
+      title.onclick = () => {
+        openCodeSettings(view, this.blockFrom, false);
+      };
       header.append(title);
     }
     header.append(actions);
     wrap.append(header);
-    if(this.diagramSource!==undefined){
-      const edit=document.createElement("button");
-      edit.type="button";
-      edit.className="ld-diagram-toggle";
-      edit.textContent="Edit diagram";
-      edit.onclick=()=>{
-        editDiagram(view,this.blockFrom);
+    if (this.diagramSource !== undefined) {
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "ld-diagram-toggle";
+      edit.textContent = "Edit diagram";
+      edit.onclick = () => {
+        editDiagram(view, this.blockFrom);
       };
       actions.prepend(edit);
-      const pre=document.createElement("pre");
-      pre.className="cm-diagram-source";
-      pre.textContent=this.diagramSource;
+      const pre = document.createElement("pre");
+      pre.className = "cm-diagram-source";
+      pre.textContent = this.diagramSource;
       wrap.append(pre);
-      this.disposeDiagram=mountDiagram(pre,this.diagramSource,pre,()=>{view.requestMeasure();});
+      this.disposeDiagram = mountDiagram(pre, this.diagramSource, pre, () => {
+        view.requestMeasure();
+      });
     }
     return wrap;
   }
 
-  override destroy(){
+  override destroy() {
     this.disposeDiagram?.();
   }
 

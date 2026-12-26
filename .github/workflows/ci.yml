@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "verify/ld-1010"]
 permissions:
   contents: read
 jobs:
@@ -15,21 +15,34 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - name: Check deployment file formatting
-        run:
-          npx --no-install prettier --check ".github/workflows/*.yml"
-          compose.yaml src/service/build-site.ts
+      - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+        env:
+          LORENDOC_BUILD_PERF: "1"
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: test-results/
   containers:
     runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: b526d9fc9515f1b1eba91016c357b6a3cb2a4655
+          path: .deployment-baseline
+          persist-credentials: false
+      - run: docker build -t lorendoc:baseline .deployment-baseline
       - run: docker build -t lorendoc:ci .
       - run: docker build -t lorendoc-static:ci deploy/nginx
       - run: bash scripts/smoke-containers.sh

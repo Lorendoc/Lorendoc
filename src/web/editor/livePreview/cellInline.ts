@@ -67,7 +67,10 @@ function tokenize(source: string): InlineToken[] {
         children: [{ type: "em", children: tokenize(next.match[1] ?? "") }],
       });
     } else if (next.kind === "code") {
-      tokens.push({ type: "code", children: [{ type: "text", value: next.match[1] ?? "" }] });
+      tokens.push({
+        type: "code",
+        children: [{ type: "text", value: next.match[1] ?? "" }],
+      });
     } else {
       tokens.push({
         type: next.kind,
@@ -89,9 +92,7 @@ function appendTokens(parent: HTMLElement, tokens: InlineToken[]): void {
       const img = document.createElement("img");
       img.className = "cm-md-table-cell-image";
       img.alt = token.alt;
-      img.src = token.src.startsWith("../assets/")
-        ? token.src
-        : token.src;
+      img.src = token.src.startsWith("../assets/") ? token.src : token.src;
       img.draggable = false;
       parent.append(img);
       continue;

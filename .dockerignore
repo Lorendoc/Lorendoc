@@ -8,6 +8,7 @@ dist
 coverage
 data
 documentation-data
+.deployment-baseline
 .env
 .env.*
 !.env.example

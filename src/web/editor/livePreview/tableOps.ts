@@ -71,7 +71,10 @@ export function insertColumn(
   };
 }
 
-export function deleteColumn(model: TableModel, index: number): TableModel | null {
+export function deleteColumn(
+  model: TableModel,
+  index: number,
+): TableModel | null {
   const base = ensureWidth(model);
   if (base.header.length <= 1 || index < 0 || index >= base.header.length) {
     return null;
@@ -110,7 +113,7 @@ export function moveColumn(
   if (index < 0 || target < 0 || target >= base.header.length) {
     return base;
   }
-  const swap = <T,>(items: T[]): T[] => {
+  const swap = <T>(items: T[]): T[] => {
     const next = [...items];
     const left = next[index];
     const right = next[target];
@@ -155,7 +158,9 @@ export function insertRow(
     return { ...base, rows: [row] };
   }
   let at =
-    side === "above" ? Math.max(0, bodyIndex) : Math.min(base.rows.length, bodyIndex + 1);
+    side === "above"
+      ? Math.max(0, bodyIndex)
+      : Math.min(base.rows.length, bodyIndex + 1);
   if (bodyIndex < 0) {
     at = side === "above" ? 0 : 0;
   }
@@ -164,7 +169,10 @@ export function insertRow(
   return { ...base, rows };
 }
 
-export function deleteRow(model: TableModel, bodyIndex: number): TableModel | null {
+export function deleteRow(
+  model: TableModel,
+  bodyIndex: number,
+): TableModel | null {
   const base = ensureWidth(model);
   if (bodyIndex < 0 || bodyIndex >= base.rows.length) {
     return null;
@@ -181,7 +189,9 @@ export function duplicateRow(model: TableModel, bodyIndex: number): TableModel {
     return base;
   }
   const rows = [...base.rows];
-  rows.splice(bodyIndex + 1, 0, [...(rows[bodyIndex] ?? emptyRow(base.header.length))]);
+  rows.splice(bodyIndex + 1, 0, [
+    ...(rows[bodyIndex] ?? emptyRow(base.header.length)),
+  ]);
   return { ...base, rows };
 }
 
@@ -240,7 +250,9 @@ export function setCell(
 export function tableToTsv(model: TableModel): string {
   const base = ensureWidth(model);
   const lines = [base.header, ...base.rows].map((row) =>
-    row.map((cell) => cell.replace(/\t/gu, " ").replace(/\n/gu, " ")).join("\t"),
+    row
+      .map((cell) => cell.replace(/\t/gu, " ").replace(/\n/gu, " "))
+      .join("\t"),
   );
   return lines.join("\n");
 }

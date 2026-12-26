@@ -215,7 +215,7 @@ describe("markdown preview API", () => {
     );
   });
 
-  it("does not follow symlinked assets", async () => {
+  it("does not follow symlinked assets", async ({ skip }) => {
     const dataRoot = createDataRoot();
     const app = openApp(dataRoot);
     const project = json<ProjectRecord>(
@@ -240,7 +240,8 @@ describe("markdown preview API", () => {
       "assets",
       "images",
     );
-    linkOutsideAsset(dataRoot, imagesRoot, pngBuffer());
+    if (!linkOutsideAsset(dataRoot, imagesRoot, pngBuffer()))
+      skip("This Windows environment does not permit filesystem links");
 
     const preview = json<PreviewDocument>(
       await app.inject({

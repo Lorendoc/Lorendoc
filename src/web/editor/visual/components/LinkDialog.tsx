@@ -3,11 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Page } from "../../../types";
 
 export type LinkDialogType =
-  | "external"
-  | "page"
-  | "page-heading"
-  | "current-heading"
-  | "asset";
+  "external" | "page" | "page-heading" | "current-heading" | "asset";
 
 export interface LinkDialogHeading {
   id: string;

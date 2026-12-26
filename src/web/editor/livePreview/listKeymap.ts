@@ -6,8 +6,7 @@ import {
 } from "@codemirror/state";
 import { keymap, type EditorView, type KeyBinding } from "@codemirror/view";
 
-const LIST_ITEM_PATTERN =
-  /^(\s*)([-*+]\s+(?:\[[ xX]\]\s)?|\d+\.\s+)(.*)$/u;
+const LIST_ITEM_PATTERN = /^(\s*)([-*+]\s+(?:\[[ xX]\]\s)?|\d+\.\s+)(.*)$/u;
 
 function listPrefix(lineText: string): {
   indent: string;
@@ -138,6 +137,8 @@ export function applyListIndentTransaction(
   const delta = nextIndent.length - parsed.indent.length;
   return {
     changes,
-    selection: EditorSelection.cursor(Math.max(line.from, selection.head + delta)),
+    selection: EditorSelection.cursor(
+      Math.max(line.from, selection.head + delta),
+    ),
   };
 }

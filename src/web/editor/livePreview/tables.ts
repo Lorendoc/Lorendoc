@@ -364,7 +364,8 @@ export class TableWidget extends WidgetType {
       try {
         view.dispatch({
           changes: { from, to, insert },
-          annotations: startCellHistory || !editing ? [isolateHistory.of("before")] : [],
+          annotations:
+            startCellHistory || !editing ? [isolateHistory.of("before")] : [],
         });
         startCellHistory = false;
       } finally {
@@ -373,9 +374,15 @@ export class TableWidget extends WidgetType {
     };
 
     const highlight = (): void => {
-      tableEl.querySelectorAll(".is-col-selected, .is-row-selected, .is-active").forEach((el) => {
-        el.classList.remove("is-col-selected", "is-row-selected", "is-active");
-      });
+      tableEl
+        .querySelectorAll(".is-col-selected, .is-row-selected, .is-active")
+        .forEach((el) => {
+          el.classList.remove(
+            "is-col-selected",
+            "is-row-selected",
+            "is-active",
+          );
+        });
       colHandles.querySelectorAll(".is-active").forEach((el) => {
         el.classList.remove("is-active");
       });
@@ -383,17 +390,21 @@ export class TableWidget extends WidgetType {
         el.classList.remove("is-active");
       });
       if (selectedCol !== null) {
-        tableEl.querySelectorAll(`[data-col="${String(selectedCol)}"]`).forEach((el) => {
-          el.classList.add("is-col-selected");
-        });
+        tableEl
+          .querySelectorAll(`[data-col="${String(selectedCol)}"]`)
+          .forEach((el) => {
+            el.classList.add("is-col-selected");
+          });
         colHandles
           .querySelector(`[data-col="${String(selectedCol)}"]`)
           ?.classList.add("is-active");
       }
       if (selectedRow !== null) {
-        tableEl.querySelectorAll(`[data-row="${String(selectedRow)}"]`).forEach((el) => {
-          el.classList.add("is-row-selected");
-        });
+        tableEl
+          .querySelectorAll(`[data-row="${String(selectedRow)}"]`)
+          .forEach((el) => {
+            el.classList.add("is-row-selected");
+          });
         rowHandles
           .querySelector(`[data-row="${String(selectedRow)}"]`)
           ?.classList.add("is-active");
@@ -407,7 +418,11 @@ export class TableWidget extends WidgetType {
       cell.markdown = cell.el.innerText.replace(/\n$/u, "");
     };
 
-    const showMarkdownDraft = (cell: CellRef, from?: number, to = from): void => {
+    const showMarkdownDraft = (
+      cell: CellRef,
+      from?: number,
+      to = from,
+    ): void => {
       if (cell.el.textContent !== cell.markdown || cell.el.childElementCount) {
         cell.el.textContent = cell.markdown;
       }
@@ -470,7 +485,9 @@ export class TableWidget extends WidgetType {
           const to = selected ? range.to : cell.markdown.length;
           const edit = inlineEdit(cell.markdown, from, to, before, after);
           cell.markdown =
-            cell.markdown.slice(0, edit.from) + edit.insert + cell.markdown.slice(edit.to);
+            cell.markdown.slice(0, edit.from) +
+            edit.insert +
+            cell.markdown.slice(edit.to);
           showMarkdownDraft(cell, edit.anchor, edit.head);
         },
         captureInsertion: () => {
@@ -483,7 +500,8 @@ export class TableWidget extends WidgetType {
             text: value.slice(from, to),
             insert(markdown) {
               if (!view.dom.contains(wrap) || cell.markdown !== value) return;
-              const next = value.slice(0, from) + markdown.trim() + value.slice(to);
+              const next =
+                value.slice(0, from) + markdown.trim() + value.slice(to);
               applyModel(setCell(model(), cell.kind, cell.row, cell.col, next));
             },
           };
@@ -884,7 +902,10 @@ export class TableWidget extends WidgetType {
       el.addEventListener("input", commitActive);
       el.addEventListener("blur", () => {
         window.setTimeout(() => {
-          if (view.dom.contains(wrap) && !wrap.contains(document.activeElement)) {
+          if (
+            view.dom.contains(wrap) &&
+            !wrap.contains(document.activeElement)
+          ) {
             if (getFocusedTableCell()?.element === el) {
               commitActive();
               showRendered(ref);
@@ -901,8 +922,14 @@ export class TableWidget extends WidgetType {
         if ((event.ctrlKey || event.metaKey) && focused?.element === el) {
           const key = event.key.toLowerCase();
           const marker = event.shiftKey
-            ? key === "x" ? "~~" : undefined
-            : key === "b" ? "**" : key === "i" ? "*" : undefined;
+            ? key === "x"
+              ? "~~"
+              : undefined
+            : key === "b"
+              ? "**"
+              : key === "i"
+                ? "*"
+                : undefined;
           if (marker) {
             event.preventDefault();
             event.stopPropagation();
@@ -936,11 +963,17 @@ export class TableWidget extends WidgetType {
             return;
           }
           if (!event.shiftKey && nextIndex >= cells.length) {
-            const next = insertRow(model(), this.table.rows.length - 1, "below");
+            const next = insertRow(
+              model(),
+              this.table.rows.length - 1,
+              "below",
+            );
             applyModel(next);
-            view.dom.querySelector<HTMLElement>(
-              `[data-table-from="${String(table.from)}"] td[data-row="${String(table.rows.length)}"][data-col="0"]`,
-            )?.focus();
+            view.dom
+              .querySelector<HTMLElement>(
+                `[data-table-from="${String(table.from)}"] td[data-row="${String(table.rows.length)}"][data-col="0"]`,
+              )
+              ?.focus();
           }
           return;
         }

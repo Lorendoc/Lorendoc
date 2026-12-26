@@ -1,6 +1,10 @@
 import { redo, undo } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState, type TransactionSpec } from "@codemirror/state";
+import {
+  EditorSelection,
+  type EditorState,
+  type TransactionSpec,
+} from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 import { buildTableMarkdown } from "../livePreview/tables";
@@ -20,8 +24,7 @@ export function insertText(view: EditorView, text: string): void {
   view.focus();
 }
 
-const LIST_MARKER_PATTERN =
-  /^(\s*)([-*+]\s+(?:\[[ xX]\]\s)?|\d+\.\s+)/u;
+const LIST_MARKER_PATTERN = /^(\s*)([-*+]\s+(?:\[[ xX]\]\s)?|\d+\.\s+)/u;
 
 /** Shrink a selection so Markdown list markers are not wrapped by inline marks. */
 export function trimListMarkersFromRange(
@@ -36,7 +39,11 @@ export function trimListMarkersFromRange(
   let nextTo = to;
   const startLine = doc.lineAt(from);
   const endLine = doc.lineAt(Math.max(from, to - 1));
-  for (let lineNumber = startLine.number; lineNumber <= endLine.number; lineNumber += 1) {
+  for (
+    let lineNumber = startLine.number;
+    lineNumber <= endLine.number;
+    lineNumber += 1
+  ) {
     const line = doc.line(lineNumber);
     const match = LIST_MARKER_PATTERN.exec(line.text);
     if (match === null) {
@@ -62,9 +69,10 @@ export function wrapSelection(
   after: string = before,
 ): void {
   const selection = view.state.selection.main;
-  const word = selection.empty && before === after
-    ? view.state.wordAt(selection.head)
-    : null;
+  const word =
+    selection.empty && before === after
+      ? view.state.wordAt(selection.head)
+      : null;
   const trimmed = trimListMarkersFromRange(
     view.state.doc,
     word?.from ?? selection.from,
@@ -72,21 +80,34 @@ export function wrapSelection(
   );
   const line = view.state.doc.lineAt(trimmed.from);
   const heading = /^(?:#{1,6}|>)\s+/u.exec(line.text);
-  if (heading && trimmed.from === line.from && trimmed.to > line.from + heading[0].length) {
+  if (
+    heading &&
+    trimmed.from === line.from &&
+    trimmed.to > line.from + heading[0].length
+  ) {
     trimmed.from += heading[0].length;
   }
   const edit = inlineEdit(
     view.state.sliceDoc(line.from, view.state.doc.lineAt(trimmed.to).to),
-    trimmed.from - line.from, trimmed.to - line.from, before, after,
-    syntaxTree(view.state), line.from,
+    trimmed.from - line.from,
+    trimmed.to - line.from,
+    before,
+    after,
+    syntaxTree(view.state),
+    line.from,
   );
   const anchor = line.from + edit.anchor;
   const head = line.from + edit.head;
   view.dispatch({
-    changes: { from: line.from + edit.from, to: line.from + edit.to, insert: edit.insert },
-    selection: selection.anchor > selection.head
-      ? EditorSelection.range(head, anchor)
-      : EditorSelection.range(anchor, head),
+    changes: {
+      from: line.from + edit.from,
+      to: line.from + edit.to,
+      insert: edit.insert,
+    },
+    selection:
+      selection.anchor > selection.head
+        ? EditorSelection.range(head, anchor)
+        : EditorSelection.range(anchor, head),
     scrollIntoView: true,
   });
   view.focus();
@@ -122,7 +143,10 @@ export function setHeadingLevel(view: EditorView, level: number): void {
     Math.max(line.from + next.length, pos + next.length - previous.length);
   view.dispatch({
     changes: { from: line.from, to: line.from + previous.length, insert: next },
-    selection: { anchor: mapPosition(selection.anchor), head: mapPosition(selection.head) },
+    selection: {
+      anchor: mapPosition(selection.anchor),
+      head: mapPosition(selection.head),
+    },
     scrollIntoView: true,
   });
   view.focus();
@@ -262,7 +286,10 @@ export function detectActiveFormats(state: EditorState): FormatActiveState {
 }
 
 /** Toggle task checkbox marker on the current line. */
-export function toggleTaskMarker(view: EditorView, lineFrom: number): TransactionSpec | null {
+export function toggleTaskMarker(
+  view: EditorView,
+  lineFrom: number,
+): TransactionSpec | null {
   const line = view.state.doc.lineAt(lineFrom);
   const unchecked = /^(\s*[-*+]\s+)\[ \](\s)/u.exec(line.text);
   if (unchecked !== null) {
