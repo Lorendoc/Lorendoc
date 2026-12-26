@@ -11,6 +11,10 @@ import { PreviewService } from "../documents/preview.js";
 import { DocumentService } from "../documents/service.js";
 import { ProjectExportService, WebsiteExportService } from "../export/index.js";
 import { ProjectImportService } from "../import/index.js";
+import {
+  integrationPrefix,
+  registerIntegrationRoutes,
+} from "../integration/routes.js";
 import { NavigationService } from "../navigation/service.js";
 import { ProjectStore } from "../projects/store.js";
 import { AppError, assertNotSymlink } from "../storage/fs.js";
@@ -40,6 +44,7 @@ export async function registerEditorRoutes(
   app: FastifyInstance,
   options: {
     dataRoot: string;
+    integrationGrants?: string | undefined;
     exportRoot?: string | undefined;
     maxAssetBytes: number;
     maxImportBytes: number;
@@ -72,6 +77,9 @@ export async function registerEditorRoutes(
     options.dataRoot,
     app.log,
   );
+  app.addHook("onClose", async () => {
+    await projectExport.waitForCleanup();
+  });
   const projectImport = new ProjectImportService(
     projectStore,
     options.dataRoot,
@@ -101,6 +109,30 @@ export async function registerEditorRoutes(
     projects: projectStore,
     builder: builderService,
   });
+
+  const grants = options.integrationGrants;
+  if (grants !== undefined) {
+    await app.register(
+      (integration) =>
+        Promise.resolve().then(() => {
+          registerIntegrationRoutes(
+            integration,
+            {
+              projects: projectStore,
+              documents: documentService,
+              navigation: navigationService,
+              assets: assetService,
+              preview: previewService,
+              viewer: viewerService,
+              builder: builderService,
+              maxAssetBytes: options.maxAssetBytes,
+            },
+            grants,
+          );
+        }),
+      { prefix: integrationPrefix },
+    );
+  }
 
   // Multipart limit covers imports; asset uploads still enforce maxAssetBytes in AssetService.
   await app.register(fastifyMultipart, {
@@ -210,6 +242,11 @@ export async function registerEditorRoutes(
       title: parseString(body?.title),
       ...(body?.slug === undefined ? {} : { slug: parseString(body.slug) }),
     });
+  });
+
+  app.put("/api/v1/projects/:projectSlug/appearance", async (request) => {
+    const { projectSlug } = request.params as { projectSlug: string };
+    return projectStore.updateAppearance(projectSlug, request.body);
   });
 
   app.delete("/api/v1/projects/:projectSlug", async (request, reply) => {
@@ -343,7 +380,10 @@ export async function registerEditorRoutes(
           }
         | undefined;
 
-      return documentService.patchDocument(projectSlug, documentId, body ?? {});
+      return documentService.patchDocument(projectSlug, documentId, {
+        title: body?.title,
+        slug: body?.slug,
+      });
     },
   );
 

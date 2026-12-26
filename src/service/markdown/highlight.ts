@@ -112,6 +112,7 @@ export async function applySyntaxHighlighting(
       languageClass === undefined
         ? "plaintext"
         : languageClass.slice("language-".length).trim().toLowerCase();
+    if (rawLanguage === "mermaid") continue;
     const resolved = resolveLanguage(rawLanguage);
 
     if (resolved === undefined) {

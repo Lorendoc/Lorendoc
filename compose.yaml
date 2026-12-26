@@ -1,0 +1,20 @@
+services:
+  lorendoc:
+    image: "${LORENDOC_IMAGE:-lorendoc:local}"
+    build: .
+    ports:
+      - "${LORENDOC_BIND_ADDRESS:-127.0.0.1}:${LORENDOC_PORT:-3000}:3000"
+    environment:
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      MAX_ASSET_BYTES: "${MAX_ASSET_BYTES:-5242880}"
+      MAX_IMPORT_BYTES: "${MAX_IMPORT_BYTES:-104857600}"
+      MAX_IMPORT_UNCOMPRESSED_BYTES: "${MAX_IMPORT_UNCOMPRESSED_BYTES:-524288000}"
+      MAX_IMPORT_FILES: "${MAX_IMPORT_FILES:-10000}"
+      MAX_IMPORT_FILE_BYTES: "${MAX_IMPORT_FILE_BYTES:-33554432}"
+      IMPORT_TTL_MS: "${IMPORT_TTL_MS:-900000}"
+    volumes:
+      - lorendoc-data:/data
+    restart: unless-stopped
+
+volumes:
+  lorendoc-data:

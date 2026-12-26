@@ -1,11 +1,14 @@
 /* eslint-disable @typescript-eslint/no-confusing-void-expression */
 /* eslint-disable @typescript-eslint/unbound-method */
+/* eslint-disable react-hooks/refs */
+/* eslint-disable react-hooks/immutability */
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -41,6 +44,7 @@ import {
   type BuildResultPayload,
   type ImportValidatePayload,
 } from "./client/api";
+import { revealContainers } from "./content/extensions/initialize";
 import {
   BuildExportPanel,
   type BuildExportPhase,
@@ -50,11 +54,32 @@ import { FolderExportDialog } from "./components/FolderExportDialog";
 import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { ProjectSettingsPanel } from "./components/ProjectSettingsPanel";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
+import { UnsavedChangesDialog } from "./components/UnsavedChangesDialog";
+import { InsertTableMenu } from "./editor/components/InsertTableMenu";
 import {
   MarkdownEditor,
   type MarkdownEditorHandle,
+  type LinkTarget,
 } from "./editor/MarkdownEditor";
+import type { InsertionTarget } from "./editor/livePreview/tableFocus";
 import { MarkdownPreview } from "./editor/MarkdownPreview";
+import {
+  applyEditorTheme,
+  clearEditorTheme,
+  loadEditorThemePreference,
+  resolveEditorTheme,
+  saveEditorThemePreference,
+  systemPrefersDark,
+  type EditorTheme,
+  type EditorThemePreference,
+} from "./editor/theme";
+import type { FormatActiveState } from "./editor/commands/format";
+import {
+  loadEditorModePreference,
+  modeLabel,
+  saveEditorModePreference,
+  type WorkspaceEditorMode,
+} from "./editor/visual/mode";
 import type {
   AssetSummary,
   DocumentPayload,
@@ -77,7 +102,7 @@ import {
   type WorkspaceUiState,
 } from "./workspace/uiState";
 
-type WorkspaceMode = "edit" | "split" | "preview";
+type WorkspaceMode = WorkspaceEditorMode;
 type SaveState =
   "loading" | "saved" | "unsaved" | "saving" | "failed" | "conflict";
 type MainPanel = "editor" | "settings" | "build";
@@ -109,17 +134,22 @@ type PendingGuardedAction =
   | { kind: "create-project"; title: string; slug: string }
   | { kind: "delete-project"; projectSlug: string };
 
-const MODE_STORAGE_KEY = "lorendoc.editor.mode";
 const SIDEBAR_STORAGE_KEY = "lorendoc.sidebar.width";
 const SPLIT_STORAGE_KEY = "lorendoc.split.ratio";
 const MAX_PAGE_DEPTH = 16;
+const EDITOR_MODES: WorkspaceMode[] = ["visual", "source", "split", "preview"];
 
 export function App() {
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
+  const previewFocusRef = useRef<number | null>(null);
+  const draftContentRef = useRef("");
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const imageTarget = useRef<InsertionTarget | null>(null);
+  const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null);
   const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
   const projectLoadTokenRef = useRef(0);
   const documentLoadTokenRef = useRef(0);
+  const savingSessionRef = useRef<number | null>(null);
   const workspaceStateRef = useRef<WorkspaceUiState>(loadWorkspaceUiState());
   const projectIdRef = useRef<string | null>(null);
   const selectedDocumentIdRef = useRef<string | null>(null);
@@ -138,12 +168,30 @@ export function App() {
   const [draftContent, setDraftContent] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("loading");
   const [statusMessage, setStatusMessage] = useState("Loading workspace...");
-  const [mode, setMode] = useState<WorkspaceMode>(() => {
-    const stored = window.localStorage.getItem(MODE_STORAGE_KEY);
-    return stored === "edit" || stored === "split" || stored === "preview"
-      ? stored
-      : "split";
+  const [mode, setMode] = useState<WorkspaceMode>(() =>
+    loadEditorModePreference(),
+  );
+  const [themePreference, setThemePreference] = useState<EditorThemePreference>(
+    () => loadEditorThemePreference(),
+  );
+  const [imageInsertMenuOpen, setImageInsertMenuOpen] = useState(false);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
+  const [assetPickerQuery, setAssetPickerQuery] = useState("");
+  const [activeFormats, setActiveFormats] = useState<FormatActiveState>({
+    strong: false,
+    emphasis: false,
+    strikethrough: false,
+    inlineCode: false,
+    heading: null,
+    bulletList: false,
+    orderedList: false,
+    taskList: false,
+    blockquote: false,
   });
+  const resolvedTheme: EditorTheme = resolveEditorTheme(themePreference);
+  const themeAction =
+    resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+  const [buildUnsavedPromptOpen, setBuildUnsavedPromptOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const stored = Number(
       window.localStorage.getItem(SIDEBAR_STORAGE_KEY) ?? "288",
@@ -204,13 +252,18 @@ export function App() {
   const [importPreview, setImportPreview] =
     useState<ImportValidatePayload | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [insertTableMenuOpen, setInsertTableMenuOpen] = useState(false);
+  const imageInsertMenuRef = useRef<HTMLDivElement | null>(null);
 
   const hasUnsavedChanges =
-    selectedDocument !== null && draftContent !== selectedDocument.content;
+    selectedDocument !== null &&
+    (saveState === "saving" || draftContent !== selectedDocument.content);
+  const activeMode: WorkspaceMode = mode;
 
   projectIdRef.current = projectId;
   selectedDocumentIdRef.current = selectedDocumentId;
   hasUnsavedChangesRef.current = hasUnsavedChanges;
+  draftContentRef.current = draftContent;
 
   function persistWorkspaceState(next: WorkspaceUiState): void {
     workspaceStateRef.current = next;
@@ -321,8 +374,62 @@ export function App() {
   );
 
   useEffect(() => {
-    window.localStorage.setItem(MODE_STORAGE_KEY, mode);
+    saveEditorModePreference(mode);
+    if (mode !== "preview") {
+      if (previewFocusRef.current === documentLoadTokenRef.current) {
+        editorRef.current?.focus();
+      }
+      previewFocusRef.current = null;
+    }
   }, [mode]);
+
+  function updateDraft(markdown: string): void {
+    draftContentRef.current = markdown;
+    setDraftContent(markdown);
+    if (selectedDocument === null) {
+      return;
+    }
+    // Undo can return to the previous revision while a different one is in flight.
+    const saving = savingSessionRef.current === documentLoadTokenRef.current;
+    const dirty = markdown !== selectedDocument.content;
+    hasUnsavedChangesRef.current = saving || dirty;
+    if (!saving) {
+      setSaveState(dirty ? "unsaved" : "saved");
+    }
+  }
+
+  function flushActiveEditor(): string {
+    const markdown =
+      editorRef.current?.getMarkdown() ?? draftContentRef.current;
+    if (markdown !== draftContentRef.current) {
+      updateDraft(markdown);
+    }
+    return markdown;
+  }
+
+  function requestModeChange(nextMode: WorkspaceMode): void {
+    if (nextMode !== mode) editorRef.current?.removeEmptyLinks();
+    flushActiveEditor();
+    if (nextMode === "preview" && mode !== "preview") {
+      previewFocusRef.current = editorRef.current?.hasFocus()
+        ? documentLoadTokenRef.current
+        : null;
+    }
+    setShowAssets(false);
+    setMainPanel("editor");
+    setMode(nextMode);
+  }
+
+  function resolveImageSrc(markdownSrc: string): string {
+    if (projectId === null || /^https?:\/\//iu.test(markdownSrc)) {
+      return markdownSrc;
+    }
+    const fileName = markdownSrc.split("/").pop();
+    if (fileName === undefined || fileName.length === 0) {
+      return markdownSrc;
+    }
+    return assetFileUrl(projectId, fileName);
+  }
 
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarWidth));
@@ -332,6 +439,71 @@ export function App() {
     window.localStorage.setItem(SPLIT_STORAGE_KEY, String(splitRatio));
   }, [splitRatio]);
 
+  useEffect(() => {
+    const applyResolved = (): void => {
+      applyEditorTheme(
+        resolveEditorTheme(themePreference, systemPrefersDark()),
+      );
+    };
+    applyResolved();
+    if (themePreference !== "system") {
+      return undefined;
+    }
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (): void => {
+      applyResolved();
+    };
+    media.addEventListener("change", onChange);
+    return () => {
+      media.removeEventListener("change", onChange);
+    };
+  }, [themePreference]);
+
+  useEffect(() => {
+    return () => {
+      clearEditorTheme();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!imageInsertMenuOpen) {
+      return undefined;
+    }
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) {
+        return;
+      }
+      if (
+        imageInsertMenuRef.current !== null &&
+        !imageInsertMenuRef.current.contains(target)
+      ) {
+        setImageInsertMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [imageInsertMenuOpen]);
+
+  useEffect(() => {
+    if (activeMode === "preview" || selectedDocument === null) {
+      return undefined;
+    }
+    const syncFormats = (): void => {
+      const next = editorRef.current?.getActiveFormats();
+      if (next !== undefined) {
+        setActiveFormats(next);
+      }
+    };
+    syncFormats();
+    const timer = window.setInterval(syncFormats, 250);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeMode, selectedDocument, draftContent, cursor]);
+
   const draftCreateSessionKey =
     draftCreate === null
       ? null
@@ -339,11 +511,19 @@ export function App() {
 
   useEffect(() => {
     if (draftCreateSessionKey === null) {
-      return;
+      return undefined;
     }
     inlineCreateInputRef.current?.focus();
     inlineCreateInputRef.current?.select();
-  }, [draftCreateSessionKey]);
+    const cancel = (event: KeyboardEvent): void => {
+      if (event.key === "Escape" && !event.isComposing && !creatingPage) {
+        event.preventDefault();
+        setDraftCreate(null);
+      }
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [draftCreateSessionKey, creatingPage]);
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -771,7 +951,13 @@ export function App() {
       return;
     }
 
-    if (hasUnsavedChanges) {
+    try {
+      flushActiveEditor();
+    } catch {
+      return;
+    }
+
+    if (hasUnsavedChangesRef.current) {
       queueGuardedAction({ kind: "open", documentId });
       return;
     }
@@ -814,6 +1000,7 @@ export function App() {
     }
     const element = root.querySelector(`#${CSS.escape(fragment)}`);
     if (element instanceof HTMLElement) {
+      revealContainers(element);
       element.scrollIntoView({ block: "start", behavior: "smooth" });
     }
   }
@@ -855,6 +1042,11 @@ export function App() {
   }
 
   function requestViewDocumentation(): void {
+    try {
+      flushActiveEditor();
+    } catch {
+      return;
+    }
     const href = buildCurrentViewerHref();
     if (href === null) {
       return;
@@ -890,6 +1082,11 @@ export function App() {
 
   function openBuildWorkspace(): void {
     if (projectId === null) {
+      return;
+    }
+    try {
+      flushActiveEditor();
+    } catch {
       return;
     }
     setShowAssets(false);
@@ -930,8 +1127,21 @@ export function App() {
     }
   }
 
-  async function runProjectBuild(): Promise<void> {
+  async function runProjectBuild(options?: {
+    skipUnsavedPrompt?: boolean;
+  }): Promise<void> {
     if (projectId === null || buildPhase === "building") {
+      return;
+    }
+
+    try {
+      flushActiveEditor();
+    } catch {
+      return;
+    }
+
+    if (hasUnsavedChangesRef.current && options?.skipUnsavedPrompt !== true) {
+      setBuildUnsavedPromptOpen(true);
       return;
     }
 
@@ -982,6 +1192,25 @@ export function App() {
       setStatusMessage(getErrorMessage(error));
       await refreshBuildStatus().catch(() => undefined);
     }
+  }
+
+  async function confirmBuildUnsaved(
+    decision: "save" | "saved" | "cancel",
+  ): Promise<void> {
+    if (decision === "cancel") {
+      setBuildUnsavedPromptOpen(false);
+      return;
+    }
+
+    if (decision === "save") {
+      const saved = await handleSave();
+      if (!saved) {
+        return;
+      }
+    }
+
+    setBuildUnsavedPromptOpen(false);
+    await runProjectBuild({ skipUnsavedPrompt: true });
   }
 
   function openBuildPreview(): void {
@@ -1108,15 +1337,37 @@ export function App() {
   }
 
   async function handleSave(): Promise<boolean> {
-    if (projectId === null || selectedDocument === null) {
+    const session = documentLoadTokenRef.current;
+    if (
+      projectId === null ||
+      selectedDocument === null ||
+      saveState === "loading" ||
+      savingSessionRef.current === session
+    ) {
+      return false;
+    }
+    const isCurrent = () =>
+      session === documentLoadTokenRef.current &&
+      projectId === projectIdRef.current &&
+      selectedDocument.id === selectedDocumentIdRef.current;
+
+    let content: string;
+    try {
+      editorRef.current?.removeEmptyLinks();
+      content = flushActiveEditor();
+    } catch {
+      setSaveState("failed");
       return false;
     }
 
     const canRetry = saveState === "failed" || saveState === "conflict";
-    if (!hasUnsavedChanges && !canRetry) {
+    const dirty = content !== selectedDocument.content;
+    if (!dirty && !canRetry) {
       return false;
     }
 
+    editorRef.current?.markSaveBoundary();
+    savingSessionRef.current = session;
     setSaveState("saving");
     setStatusMessage("Saving document...");
 
@@ -1124,15 +1375,29 @@ export function App() {
       const saved = await saveDocument(
         projectId,
         selectedDocument.id,
-        draftContent,
+        content,
         selectedDocument.revision,
       );
-      setSelectedDocument(saved);
-      setDraftContent(saved.content);
-      setSaveState("saved");
-      setStatusMessage("All changes saved.");
-      return true;
+      if (!isCurrent()) {
+        return false;
+      }
+      // Acknowledge the snapshot without replacing edits made during the PUT.
+      setSelectedDocument((current) =>
+        current === null
+          ? null
+          : { ...current, content: saved.content, revision: saved.revision },
+      );
+      const clean = draftContentRef.current === saved.content;
+      hasUnsavedChangesRef.current = !clean;
+      setSaveState(clean ? "saved" : "unsaved");
+      setStatusMessage(
+        clean ? "All changes saved." : "Newer changes are still unsaved.",
+      );
+      return clean;
     } catch (error) {
+      if (!isCurrent()) {
+        return false;
+      }
       if (error instanceof ApiError && error.status === 409) {
         setSaveState("conflict");
         setStatusMessage(
@@ -1144,8 +1409,48 @@ export function App() {
       }
 
       return false;
+    } finally {
+      if (savingSessionRef.current === session) {
+        savingSessionRef.current = null;
+      }
     }
   }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const isSave =
+        (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s";
+      if (!isSave) {
+        return;
+      }
+
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        const inDialog = target.closest(
+          'dialog, [role="dialog"], .modal, .project-settings, .build-export-workspace',
+        );
+        if (
+          inDialog !== null &&
+          (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT")
+        ) {
+          return;
+        }
+      }
+
+      if (mainPanel !== "editor" || selectedDocument === null) {
+        return;
+      }
+
+      event.preventDefault();
+      void handleSave();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  });
 
   function handleCreateProject(input: { title: string; slug: string }): void {
     if (creatingProject) {
@@ -1531,16 +1836,28 @@ export function App() {
     });
   }
 
-  async function handleAssetUpload(file: File): Promise<void> {
+  function chooseUpload(): void {
+    imageTarget.current = editorRef.current?.captureInsertion() ?? null;
+    uploadInputRef.current?.click();
+  }
+
+  async function handleAssetUpload(
+    file: File,
+    target = editorRef.current?.captureInsertion(),
+  ): Promise<void> {
     if (projectId === null) {
       return;
     }
 
-    const result = await uploadAsset(projectId, file, selectedDocument?.id);
-    await refreshProjectData(projectId);
-
-    if (result.markdown !== undefined) {
-      editorRef.current?.insertImage(`${result.markdown}\n`);
+    try {
+      const result = await uploadAsset(projectId, file, selectedDocument?.id);
+      if (result.markdown !== undefined) {
+        target?.insert(result.markdown.trimEnd() + "\n");
+      }
+      if (projectIdRef.current === projectId)
+        await refreshProjectData(projectId);
+    } catch (error) {
+      setStatusMessage(getErrorMessage(error));
     }
   }
 
@@ -1549,7 +1866,10 @@ export function App() {
       return;
     }
 
-    editorRef.current?.insertImage(`![](../assets/images/${asset.name})`);
+    const target = assetPickerOpen
+      ? imageTarget.current
+      : editorRef.current?.captureInsertion();
+    target?.insert(`![](../assets/images/${asset.name})\n`);
   }
 
   async function handleCopyAsset(asset: AssetSummary): Promise<void> {
@@ -1721,6 +2041,36 @@ export function App() {
     );
   }
 
+  function preserveToolbarSelection(event: ReactMouseEvent): void {
+    event.preventDefault();
+  }
+
+  function chooseTheme(next: EditorThemePreference): void {
+    setThemePreference(next);
+    saveEditorThemePreference(next);
+  }
+
+  function insertImageFromUrl(): void {
+    const target = editorRef.current?.captureInsertion();
+    const url = window.prompt("Image URL", "https://");
+    if (url === null) {
+      return;
+    }
+    const trimmed = url.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    target?.insert(`![Image](${trimmed})`);
+  }
+
+  const filteredAssets = assets.filter((asset) => {
+    const query = assetPickerQuery.trim().toLowerCase();
+    if (query.length === 0) {
+      return true;
+    }
+    return asset.name.toLowerCase().includes(query);
+  });
+
   return (
     <main
       className="workspace-shell"
@@ -1738,11 +2088,79 @@ export function App() {
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (file !== undefined) {
-            void handleAssetUpload(file);
+            void handleAssetUpload(file, imageTarget.current);
           }
           event.target.value = "";
         }}
       />
+      <header className="app-header">
+        <div className="app-header-start">
+          <span className="logo-mark" aria-hidden="true">
+            L
+          </span>
+          <span className="brand-name">Lorendoc</span>
+        </div>
+        <div className="app-header-center">
+          <div className="mode-switch" role="tablist" aria-label="Editor modes">
+            {EDITOR_MODES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                onMouseDown={preserveToolbarSelection}
+                className={
+                  mainPanel === "editor" && activeMode === item
+                    ? "is-active"
+                    : undefined
+                }
+                onClick={() => {
+                  requestModeChange(item);
+                }}
+              >
+                {modeLabel(item)}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="ghost-button"
+            disabled={projectId === null}
+            onClick={() => {
+              requestViewDocumentation();
+            }}
+          >
+            View documentation
+          </button>
+        </div>
+        <div className="app-header-end">
+          <button
+            type="button"
+            className={`build-header-button${
+              mainPanel === "build" ? " is-active" : ""
+            }`}
+            disabled={projectId === null}
+            onClick={() => {
+              openBuildWorkspace();
+            }}
+          >
+            <CubeHeaderIcon /> Build & Export
+          </button>
+          <button
+            type="button"
+            className="theme-toggle-button"
+            role="switch"
+            aria-checked={resolvedTheme === "dark"}
+            aria-label="Dark theme"
+            title={themeAction}
+            onClick={() => {
+              chooseTheme(resolvedTheme === "dark" ? "light" : "dark");
+            }}
+          >
+            <span aria-hidden="true">
+              {resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />}
+            </span>
+          </button>
+        </div>
+      </header>
       <div className="workspace-main">
         <aside
           className="sidebar"
@@ -1848,6 +2266,11 @@ export function App() {
               type="button"
               className={`resource-item ${showAssets ? "is-active" : ""}`}
               onClick={() => {
+                try {
+                  flushActiveEditor();
+                } catch {
+                  return;
+                }
                 setMainPanel("editor");
                 setShowAssets((current) => !current);
               }}
@@ -1859,6 +2282,11 @@ export function App() {
               type="button"
               className={`resource-item ${mainPanel === "settings" ? "is-active" : ""}`}
               onClick={() => {
+                try {
+                  flushActiveEditor();
+                } catch {
+                  return;
+                }
                 setShowAssets(false);
                 setSettingsError(null);
                 setMainPanel("settings");
@@ -1886,65 +2314,6 @@ export function App() {
         </aside>
 
         <section className="editor-section">
-          <header className="app-header">
-            <div className="app-header-start">
-              <span className="logo-mark" aria-hidden="true">
-                L
-              </span>
-              <span className="brand-name">Lorendoc</span>
-            </div>
-            <div className="app-header-center">
-              <div
-                className="mode-switch"
-                role="tablist"
-                aria-label="Editor modes"
-              >
-                {(["edit", "split", "preview"] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={
-                      mainPanel === "editor" && mode === item
-                        ? "is-active"
-                        : undefined
-                    }
-                    onClick={() => {
-                      setShowAssets(false);
-                      setMainPanel("editor");
-                      setMode(item);
-                    }}
-                  >
-                    {item.charAt(0).toUpperCase()}
-                    {item.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="ghost-button"
-                disabled={projectId === null}
-                onClick={() => {
-                  requestViewDocumentation();
-                }}
-              >
-                View documentation
-              </button>
-            </div>
-            <div className="app-header-end">
-              <button
-                type="button"
-                className={`build-header-button${
-                  mainPanel === "build" ? " is-active" : ""
-                }`}
-                disabled={projectId === null}
-                onClick={() => {
-                  openBuildWorkspace();
-                }}
-              >
-                <CubeHeaderIcon /> Build & Export
-              </button>
-            </div>
-          </header>
           {mainPanel === "build" ? (
             <BuildExportPanel
               projectTitle={project?.title ?? "Project"}
@@ -2047,136 +2416,479 @@ export function App() {
                   </button>
                 </div>
               </div>
-              <div className="toolbar" aria-label="Formatting toolbar">
-                <button
-                  type="button"
-                  title="Heading"
-                  onClick={() => applyBlock("# ", "Heading")}
-                >
-                  H1
-                </button>
-                <button
-                  type="button"
-                  title="Bold"
-                  onClick={() => applyInline("**")}
-                >
-                  B
-                </button>
-                <button
-                  type="button"
-                  title="Italic"
-                  onClick={() => applyInline("*")}
-                >
-                  I
-                </button>
-                <button
-                  type="button"
-                  title="Strikethrough"
-                  onClick={() => applyInline("~~")}
-                >
-                  S
-                </button>
-                <span className="toolbar-divider" />
-                <button
-                  type="button"
-                  title="Bullet list"
-                  onClick={() => applyBlock("- ", "List item")}
-                >
-                  •
-                </button>
-                <button
-                  type="button"
-                  title="Ordered list"
-                  onClick={() => applyBlock("1. ", "List item")}
-                >
-                  1.
-                </button>
-                <button
-                  type="button"
-                  title="Task list"
-                  onClick={() => applyBlock("- [ ] ", "Task item")}
-                >
-                  ☑
-                </button>
-                <span className="toolbar-divider" />
-                <button
-                  type="button"
-                  title="Link"
-                  onClick={() => applyInline("[", "](https://example.com)")}
-                >
-                  🔗
-                </button>
-                <button
-                  type="button"
-                  title="Image"
-                  onClick={() => uploadInputRef.current?.click()}
-                >
-                  🖼
-                </button>
-                <button
-                  type="button"
-                  title="Inline code"
-                  onClick={() => applyInline("`")}
-                >
-                  {"</>"}
-                </button>
-                <button
-                  type="button"
-                  title="Code block"
-                  onClick={() =>
-                    editorRef.current?.insertText("```\ncode\n```\n")
-                  }
-                >
-                  ```
-                </button>
-                <button
-                  type="button"
-                  title="Quote"
-                  onClick={() => applyBlock("> ", "Quote")}
-                >
-                  “
-                </button>
-                <button
-                  type="button"
-                  title="Horizontal rule"
-                  onClick={() => editorRef.current?.insertText("\n---\n")}
-                >
-                  —
-                </button>
-                <button
-                  type="button"
-                  title="Table"
-                  onClick={() =>
-                    editorRef.current?.insertText(
-                      "\n| Column | Column |\n| --- | --- |\n| Value | Value |\n",
-                    )
-                  }
-                >
-                  ⊞
-                </button>
-              </div>
+              {activeMode === "preview" ? null : (
+                <div className="toolbar" aria-label="Formatting toolbar">
+                  <button
+                    type="button"
+                    title="Undo (Ctrl/Cmd+Z)"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.undo()}
+                  >
+                    ↶
+                  </button>
+                  <button
+                    type="button"
+                    title="Redo (Ctrl/Cmd+Shift+Z)"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.redo()}
+                  >
+                    ↷
+                  </button>
+                  <span className="toolbar-divider" />
+                  <select
+                    className="toolbar-heading-select"
+                    aria-label="Paragraph style"
+                    title="Paragraph / Heading"
+                    value={
+                      activeFormats.heading === null
+                        ? "0"
+                        : String(activeFormats.heading)
+                    }
+                    onChange={(event) => {
+                      const level = Number(event.target.value);
+                      editorRef.current?.setHeadingLevel(level);
+                      setActiveFormats((current) => ({
+                        ...current,
+                        heading: level || null,
+                      }));
+                    }}
+                  >
+                    <option value="0">Paragraph</option>
+                    <option value="1">Heading 1</option>
+                    <option value="2">Heading 2</option>
+                    <option value="3">Heading 3</option>
+                    <option value="4">Heading 4</option>
+                    <option value="5">Heading 5</option>
+                    <option value="6">Heading 6</option>
+                  </select>
+                  <button
+                    type="button"
+                    title="Bold (Ctrl/Cmd+B)"
+                    aria-pressed={activeFormats.strong}
+                    className={activeFormats.strong ? "is-active" : undefined}
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("**")}
+                  >
+                    <strong>B</strong>
+                  </button>
+                  <button
+                    type="button"
+                    title="Italic (Ctrl/Cmd+I)"
+                    aria-pressed={activeFormats.emphasis}
+                    className={activeFormats.emphasis ? "is-active" : undefined}
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("*")}
+                  >
+                    <em>I</em>
+                  </button>
+                  <button
+                    type="button"
+                    title="Strikethrough (Ctrl/Cmd+Shift+X)"
+                    aria-pressed={activeFormats.strikethrough}
+                    className={
+                      activeFormats.strikethrough ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("~~")}
+                  >
+                    <s>S</s>
+                  </button>
+                  <span className="toolbar-divider" />
+                  <button
+                    type="button"
+                    title="Bullet list"
+                    className={
+                      activeFormats.bulletList && !activeFormats.taskList
+                        ? "is-active"
+                        : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("- ", "List item")}
+                  >
+                    •
+                  </button>
+                  <button
+                    type="button"
+                    title="Ordered list"
+                    className={
+                      activeFormats.orderedList ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("1. ", "List item")}
+                  >
+                    1.
+                  </button>
+                  <button
+                    type="button"
+                    title="Task list"
+                    className={activeFormats.taskList ? "is-active" : undefined}
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("- [ ] ", "Task item")}
+                  >
+                    ☑
+                  </button>
+                  <span className="toolbar-divider" />
+                  <span className="toolbar-table-wrap">
+                    <button
+                      type="button"
+                      title="Link"
+                      aria-label="Link"
+                      aria-expanded={linkTarget !== null}
+                      onMouseDown={preserveToolbarSelection}
+                      onClick={() => {
+                        const target = linkTarget
+                          ? null
+                          : editorRef.current?.captureInsertion();
+                        setLinkTarget(
+                          target
+                            ? {
+                                text: target.text,
+                                insert(markdown) {
+                                  target.insert(markdown);
+                                  return true;
+                                },
+                              }
+                            : null,
+                        );
+                      }}
+                    >
+                      🔗
+                    </button>
+                    {linkTarget && (
+                      <form
+                        key={linkTarget.from ?? "create"}
+                        className="ld-menu link-entry"
+                        onBlur={(event) => {
+                          if (
+                            !event.currentTarget.contains(event.relatedTarget)
+                          )
+                            setLinkTarget(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.nativeEvent.isComposing) return;
+                          if (event.key === "Escape") {
+                            event.preventDefault();
+                            setLinkTarget(null);
+                            editorRef.current?.focus();
+                          } else if (
+                            event.key === "Enter" &&
+                            event.target instanceof HTMLInputElement
+                          ) {
+                            event.preventDefault();
+                            event.currentTarget.requestSubmit();
+                          }
+                        }}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const input =
+                            event.currentTarget.querySelector<HTMLInputElement>(
+                              '[name="url"]',
+                            );
+                          const url = input?.value.trim() ?? "";
+                          const text = event.currentTarget
+                            .querySelector<HTMLInputElement>('[name="label"]')
+                            ?.value.trim();
+                          if (!url) {
+                            input?.setCustomValidity("Enter a link URL.");
+                            input?.reportValidity();
+                            return;
+                          }
+                          if (
+                            /^[a-z][a-z\d+.-]*:/iu.test(url) &&
+                            !/^(?:https?|mailto):/iu.test(url)
+                          ) {
+                            input?.setCustomValidity(
+                              "Use HTTP, HTTPS, mailto or a relative link.",
+                            );
+                            input?.reportValidity();
+                            return;
+                          }
+                          const href =
+                            url === linkTarget.url &&
+                            linkTarget.originalDestination
+                              ? linkTarget.originalDestination
+                              : url.replace(/[\s()|<>\\]/gu, (char) =>
+                                  char === "("
+                                    ? "%28"
+                                    : char === ")"
+                                      ? "%29"
+                                      : encodeURIComponent(char),
+                                );
+                          const label =
+                            text &&
+                            text === linkTarget.text &&
+                            linkTarget.originalLabel
+                              ? linkTarget.originalLabel
+                              : (text || url).replace(/[\\[\]]/gu, "\\$&");
+                          if (
+                            !linkTarget.insert(
+                              `[${label}](${href}${linkTarget.titleSuffix ?? ""})`,
+                            )
+                          ) {
+                            setStatusMessage(
+                              "The link changed while the form was open. Reopen it to try again.",
+                            );
+                          }
+                          setLinkTarget(null);
+                        }}
+                      >
+                        <label>
+                          Link URL
+                          <input
+                            autoFocus
+                            required
+                            name="url"
+                            aria-label="Link URL"
+                            placeholder="https://"
+                            defaultValue={linkTarget.url ?? ""}
+                            onInput={(event) =>
+                              event.currentTarget.setCustomValidity("")
+                            }
+                          />
+                        </label>
+                        <label>
+                          Link text
+                          <input
+                            name="label"
+                            aria-label="Link text"
+                            placeholder="Defaults to URL"
+                            defaultValue={linkTarget.text}
+                          />
+                        </label>
+                        {linkTarget.originalLabel !== undefined && (
+                          <button
+                            type="button"
+                            className="unlink-button"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              if (
+                                !linkTarget.insert(
+                                  linkTarget.originalLabel ?? linkTarget.text,
+                                )
+                              ) {
+                                setStatusMessage(
+                                  "The link changed while the form was open. Reopen it to try again.",
+                                );
+                              }
+                              setLinkTarget(null);
+                            }}
+                          >
+                            Remove link
+                          </button>
+                        )}
+                        <button
+                          type="submit"
+                          className="icon-button"
+                          aria-label={
+                            linkTarget.url === undefined
+                              ? "Insert link"
+                              : "Update link"
+                          }
+                          onMouseDown={(event) => event.preventDefault()}
+                        >
+                          ✓
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="Cancel link"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            setLinkTarget(null);
+                            editorRef.current?.focus();
+                          }}
+                        >
+                          ×
+                        </button>
+                      </form>
+                    )}
+                  </span>
+                  <span className="toolbar-table-wrap" ref={imageInsertMenuRef}>
+                    <button
+                      type="button"
+                      title="Image"
+                      aria-label="Insert image"
+                      aria-expanded={imageInsertMenuOpen}
+                      aria-haspopup="menu"
+                      onMouseDown={preserveToolbarSelection}
+                      onClick={() => {
+                        setImageInsertMenuOpen((open) => !open);
+                      }}
+                    >
+                      <svg
+                        width="20"
+                        height="20"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8" />
+                        <circle cx="8" cy="9" r="1.6" />
+                        <path d="m3 18 5-5 3 3 5-5 5 5M19 2v6m-3-3h6" />
+                      </svg>
+                    </button>
+                    {imageInsertMenuOpen ? (
+                      <div className="ld-menu image-insert-menu" role="menu">
+                        <button
+                          type="button"
+                          className="ld-menu-item"
+                          role="menuitem"
+                          onMouseDown={preserveToolbarSelection}
+                          onClick={() => {
+                            setImageInsertMenuOpen(false);
+                            chooseUpload();
+                          }}
+                        >
+                          <span className="ld-menu-icon" aria-hidden="true">
+                            <UploadIcon />
+                          </span>
+                          <span className="ld-menu-label">Upload image</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ld-menu-item"
+                          role="menuitem"
+                          onMouseDown={preserveToolbarSelection}
+                          onClick={() => {
+                            setImageInsertMenuOpen(false);
+                            imageTarget.current =
+                              editorRef.current?.captureInsertion() ?? null;
+                            setAssetPickerQuery("");
+                            setAssetPickerOpen(true);
+                            setShowAssets(false);
+                          }}
+                        >
+                          <span className="ld-menu-icon" aria-hidden="true">
+                            <ImagesIcon />
+                          </span>
+                          <span className="ld-menu-label">
+                            Choose from assets
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ld-menu-item"
+                          role="menuitem"
+                          onMouseDown={preserveToolbarSelection}
+                          onClick={() => {
+                            setImageInsertMenuOpen(false);
+                            insertImageFromUrl();
+                          }}
+                        >
+                          <span className="ld-menu-icon" aria-hidden="true">
+                            <LinkIcon />
+                          </span>
+                          <span className="ld-menu-label">Insert from URL</span>
+                        </button>
+                      </div>
+                    ) : null}
+                  </span>
+                  <button
+                    type="button"
+                    title="Inline code"
+                    className={
+                      activeFormats.inlineCode ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyInline("`")}
+                  >
+                    {"</>"}
+                  </button>
+                  <button
+                    type="button"
+                    title="Code block"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.insertCodeBlock()}
+                  >
+                    ```
+                  </button>
+                  <button
+                    type="button"
+                    title="Insert callout"
+                    aria-label="Insert callout"
+                    aria-haspopup="menu"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={(event) =>
+                      editorRef.current?.openCalloutMenu(event.currentTarget)
+                    }
+                  >
+                    ⓘ
+                  </button>
+                  <button
+                    type="button"
+                    title="Insert tabs, cards, accordion or Mermaid diagram"
+                    aria-label="Insert tabs, cards, accordion or Mermaid diagram"
+                    aria-haspopup="menu"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={(event) =>
+                      editorRef.current?.openContainerMenu(event.currentTarget)
+                    }
+                  >
+                    ▤
+                  </button>
+                  <button
+                    type="button"
+                    title="Quote"
+                    className={
+                      activeFormats.blockquote ? "is-active" : undefined
+                    }
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => applyBlock("> ", "Quote")}
+                  >
+                    “
+                  </button>
+                  <button
+                    type="button"
+                    title="Horizontal rule"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={() => editorRef.current?.insertHorizontalRule()}
+                  >
+                    —
+                  </button>
+                  <span className="toolbar-table-wrap">
+                    <button
+                      type="button"
+                      title="Table"
+                      aria-expanded={insertTableMenuOpen}
+                      aria-haspopup="dialog"
+                      onMouseDown={preserveToolbarSelection}
+                      onClick={() => setInsertTableMenuOpen((open) => !open)}
+                    >
+                      ⊞
+                    </button>
+                    <InsertTableMenu
+                      open={insertTableMenuOpen}
+                      onClose={() => setInsertTableMenuOpen(false)}
+                      onInsert={(rows, cols) => {
+                        editorRef.current?.insertTable(rows, cols);
+                      }}
+                    />
+                  </span>
+                </div>
+              )}
               <div
-                className={`editor-layout mode-${mode}`}
+                className={`editor-layout mode-${activeMode}`}
                 style={{ ["--split-ratio" as string]: String(splitRatio) }}
               >
                 <section className="editor-pane">
                   <MarkdownEditor
+                    key={`${projectId ?? ""}:${selectedDocumentId ?? ""}`}
                     ref={editorRef}
                     value={draftContent}
-                    onChange={(nextValue) => {
-                      setDraftContent(nextValue);
-                      setSaveState(
-                        nextValue === selectedDocument.content
-                          ? "saved"
-                          : "unsaved",
-                      );
-                    }}
+                    presentation={activeMode === "visual" ? "visual" : "source"}
+                    onChange={updateDraft}
+                    onEditLink={setLinkTarget}
                     onCursorChange={setCursor}
                     onImageDrop={async (file) => {
                       await handleAssetUpload(file);
                     }}
+                    resolveImageSrc={resolveImageSrc}
                   />
-                  {mode === "split" ? (
+                  {activeMode === "split" ? (
                     <div className="editor-footer">
                       <label className="range-control compact-range">
                         Split
@@ -2201,7 +2913,7 @@ export function App() {
                     content={draftContent}
                     projectSlug={projectId}
                     pageId={selectedDocumentId}
-                    visible={mode !== "edit"}
+                    visible={activeMode === "split" || activeMode === "preview"}
                     onPageLink={(documentId, fragment) =>
                       void handlePreviewPageLink(documentId, fragment)
                     }
@@ -2220,7 +2932,7 @@ export function App() {
                 <button
                   type="button"
                   className="primary-button small-button"
-                  onClick={() => uploadInputRef.current?.click()}
+                  onClick={chooseUpload}
                 >
                   Upload
                 </button>
@@ -2279,70 +2991,176 @@ export function App() {
       <footer className="status-bar">
         <span className="status-left">{statusMessage}</span>
         <span className="status-right">
-          Ln {cursor.line} · Markdown · UTF-8 · {lineCount} lines
+          {activeMode === "visual"
+            ? `Visual · Markdown · UTF-8 · ${String(lineCount)} lines`
+            : `Ln ${String(cursor.line)} · Markdown · UTF-8 · ${String(lineCount)} lines`}
         </span>
       </footer>
 
       {pendingAction !== null ? (
-        <div className="dialog-backdrop" role="presentation">
-          <section className="dialog-card" role="dialog" aria-modal="true">
-            <h2>Unsaved changes</h2>
-            <p>Save the current page before continuing?</p>
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={() => void confirmPendingAction("save")}
-              >
-                Save and continue
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmPendingAction("discard")}
-              >
-                Discard changes
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmPendingAction("cancel")}
-              >
-                Cancel
-              </button>
-            </div>
-          </section>
-        </div>
+        <UnsavedChangesDialog
+          onCancel={() => void confirmPendingAction("cancel")}
+        >
+          <h2>Unsaved changes</h2>
+          <p>Save the current page before continuing?</p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void confirmPendingAction("save")}
+            >
+              Save and continue
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmPendingAction("discard")}
+            >
+              Discard changes
+            </button>
+            <button
+              type="button"
+              data-dialog-cancel
+              onClick={() => void confirmPendingAction("cancel")}
+            >
+              Cancel
+            </button>
+          </div>
+        </UnsavedChangesDialog>
       ) : null}
 
       {viewDocsPromptOpen ? (
-        <div className="dialog-backdrop" role="presentation">
-          <section className="dialog-card" role="dialog" aria-modal="true">
-            <h2>Unsaved changes</h2>
-            <p>
-              The documentation viewer shows the saved version of this page.
-              Save before opening, or continue with the last saved content.
-            </p>
-            <div className="dialog-actions">
+        <UnsavedChangesDialog
+          onCancel={() => void confirmViewDocumentation("cancel")}
+        >
+          <h2>Unsaved changes</h2>
+          <p>
+            The documentation viewer shows the saved version of this page. Save
+            before opening, or continue with the last saved content.
+          </p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void confirmViewDocumentation("save")}
+            >
+              Save and open
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmViewDocumentation("saved")}
+            >
+              Open saved version
+            </button>
+            <button
+              type="button"
+              data-dialog-cancel
+              onClick={() => void confirmViewDocumentation("cancel")}
+            >
+              Cancel
+            </button>
+          </div>
+        </UnsavedChangesDialog>
+      ) : null}
+
+      {buildUnsavedPromptOpen ? (
+        <UnsavedChangesDialog
+          onCancel={() => void confirmBuildUnsaved("cancel")}
+        >
+          <h2>Unsaved changes</h2>
+          <p>
+            Build and export use the last saved project. Save before building,
+            or build the last saved version.
+          </p>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => void confirmBuildUnsaved("save")}
+            >
+              Save and build
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmBuildUnsaved("saved")}
+            >
+              Build saved version
+            </button>
+            <button
+              type="button"
+              data-dialog-cancel
+              onClick={() => void confirmBuildUnsaved("cancel")}
+            >
+              Cancel
+            </button>
+          </div>
+        </UnsavedChangesDialog>
+      ) : null}
+
+      {assetPickerOpen ? (
+        <div
+          className="dialog-backdrop"
+          role="presentation"
+          onClick={() => {
+            setAssetPickerOpen(false);
+          }}
+        >
+          <div
+            className="dialog-card asset-picker-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose from assets"
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
+          >
+            <div className="asset-picker-header">
+              <strong>Choose from assets</strong>
               <button
                 type="button"
-                className="primary-button"
-                onClick={() => void confirmViewDocumentation("save")}
+                className="icon-button"
+                aria-label="Close asset picker"
+                onClick={() => {
+                  setAssetPickerOpen(false);
+                }}
               >
-                Save and open
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmViewDocumentation("saved")}
-              >
-                Open saved version
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmViewDocumentation("cancel")}
-              >
-                Cancel
+                ×
               </button>
             </div>
-          </section>
+            <input
+              className="asset-picker-search"
+              type="search"
+              placeholder="Search images…"
+              value={assetPickerQuery}
+              onChange={(event) => {
+                setAssetPickerQuery(event.target.value);
+              }}
+              autoFocus
+            />
+            <div className="asset-picker-grid">
+              {filteredAssets.length === 0 ? (
+                <p className="placeholder-copy">No matching images.</p>
+              ) : (
+                filteredAssets.map((asset) => (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    className="asset-picker-item"
+                    title={asset.name}
+                    onClick={() => {
+                      handleInsertAsset(asset);
+                      setAssetPickerOpen(false);
+                    }}
+                  >
+                    <img
+                      alt={asset.name}
+                      src={assetFileUrl(projectId ?? "", asset.id)}
+                    />
+                    <span>{asset.name}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -2683,7 +3501,7 @@ function PageRow({
           </button>
           {menuOpenId === page.id ? (
             <div
-              className="context-menu"
+              className="context-menu ld-menu"
               onClick={(event) => event.stopPropagation()}
             >
               <button
@@ -2803,17 +3621,23 @@ function InlineCreateRow({
         aria-label="New page title"
         onChange={(event) => onDraftCreateChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
             onDraftCreateSubmit();
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onDraftCreateCancel();
           }
         }}
         onClick={(event) => event.stopPropagation()}
       />
+      <button
+        type="button"
+        className="icon-button tree-cancel-create"
+        aria-label="Cancel page creation"
+        title="Cancel (Esc)"
+        disabled={creatingPage}
+        onClick={onDraftCreateCancel}
+      >
+        ×
+      </button>
     </div>
   );
 }
@@ -2983,6 +3807,125 @@ function CubeHeaderIcon() {
         stroke="currentColor"
         strokeWidth="1.75"
         strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.75" />
+      <path
+        d="M12 2.5v2.25M12 19.25V21.5M4.75 4.75l1.6 1.6M17.65 17.65l1.6 1.6M2.5 12h2.25M19.25 12H21.5M4.75 19.25l1.6-1.6M17.65 6.35l1.6-1.6"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M20.5 14.3A7.8 7.8 0 0 1 9.7 3.5 8.5 8.5 0 1 0 20.5 14.3Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M12 16V5M8 9l4-4 4 4M5 19h14"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ImagesIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect
+        x="3"
+        y="5"
+        width="18"
+        height="14"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      />
+      <circle cx="9" cy="10" r="1.5" fill="currentColor" />
+      <path
+        d="m7 17 4-4 3 3 2-2 3 3"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function LinkIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 1 0-7.07-7.07L10 5.93"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      <path
+        d="M14 11a5 5 0 0 0-7.07 0L5.52 12.4a5 5 0 0 0 7.07 7.07L14 18.07"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
       />
     </svg>
   );

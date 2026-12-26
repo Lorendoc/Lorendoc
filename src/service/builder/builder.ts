@@ -299,7 +299,7 @@ export class BuilderService {
           join(stagingRoot, "index.html"),
           buildRootRedirectHtml(
             relativeUrl([], firstRoute.url),
-            snapshot.projectTitle,
+            snapshot.appearance?.title ?? snapshot.projectTitle,
           ),
           "utf8",
         );
@@ -479,6 +479,9 @@ export class BuilderService {
       projectSlug: project.slug,
       projectTitle: project.title,
       pages: loadedPages,
+      ...(project.appearance === undefined
+        ? {}
+        : { appearance: project.appearance }),
       assets,
     };
   }
@@ -727,10 +730,23 @@ export class BuilderService {
       );
 
       const html = enhanceViewerHtml(entry.compiled.html);
+      const appearance = snapshot.appearance;
+      const assetHref = (name: string | undefined) => {
+        const path = `assets/images/${name ?? ""}`;
+        return name &&
+          snapshot.assets.some((asset) => asset.relativePath === path)
+          ? relativeUrl(route.slugPath, `/${path}`)
+          : undefined;
+      };
+      const logoHref = assetHref(appearance?.logo);
+      const faviconHref = assetHref(appearance?.favicon);
       const body = await renderStaticPage({
         project: {
-          title: snapshot.projectTitle,
+          title: snapshot.appearance?.title ?? snapshot.projectTitle,
           slug: snapshot.projectSlug,
+          ...(appearance && { appearance }),
+          ...(logoHref && { logoHref }),
+          ...(faviconHref && { faviconHref }),
         },
         navigation,
         page: {
@@ -747,7 +763,15 @@ export class BuilderService {
       });
 
       const document = wrapStaticHtml({
-        title: `${route.title} | ${snapshot.projectTitle} Documentation`,
+        title: `${route.title} | ${snapshot.appearance?.title ?? `${snapshot.projectTitle} Documentation`}`,
+        description: snapshot.appearance?.description,
+        faviconHref,
+        canonical: snapshot.appearance?.baseUrl
+          ? new URL(
+              route.url.replace(/^\//u, ""),
+              snapshot.appearance.baseUrl.replace(/\/?$/u, "/"),
+            ).href
+          : undefined,
         bodyHtml: body,
         cssHref: relativeUrl(route.slugPath, "/static/viewer.css"),
         jsHref: relativeUrl(route.slugPath, "/static/viewer.js"),
@@ -774,7 +798,7 @@ export class BuilderService {
     await mkdir(staticDir, { recursive: true });
 
     const candidates = [
-      join(fileURLToPath(new URL(".", import.meta.url)), "../viewer-static"),
+      join(fileURLToPath(new URL(".", import.meta.url)), "../../viewer-static"),
       join(process.cwd(), "dist/viewer-static"),
       join(process.cwd(), "src/web/viewer"),
     ];
@@ -810,6 +834,10 @@ export class BuilderService {
 
     if (jsSource !== undefined && (await pathExists(jsSource))) {
       await copyFile(jsSource, join(staticDir, "viewer.js"));
+      await copyFile(
+        join(dirname(jsSource), "mermaid.min.js"),
+        join(staticDir, "mermaid.min.js"),
+      );
     } else {
       // Development: import TypeScript runtime via a prebuilt path or generate placeholder.
       throw new AppError(

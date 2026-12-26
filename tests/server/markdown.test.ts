@@ -79,6 +79,15 @@ describe("markdown engine", () => {
     expect(result.plainText).not.toContain("<strong>");
   });
 
+  it("preserves numbered heading fragments without invalid-anchor warnings", async () => {
+    const source = "# Guide\r\n\r\n[Setup](#1-setup)\r\n\r\n## 1. Setup\r\n";
+    const result = await compileMarkdown(source);
+    expect(result.headings.map(({ id }) => id)).toEqual(["guide", "1-setup"]);
+    expect(result.html).toContain('id="1-setup"');
+    expect(result.html).toContain('href="#1-setup"');
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it("generates deterministic heading anchors and outline", async () => {
     const source = [
       "# Installation",

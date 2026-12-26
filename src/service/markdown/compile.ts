@@ -2,11 +2,13 @@ import type { Root as HastRoot } from "hast";
 import type { Root as MdastRoot, RootContent } from "mdast";
 import rehypeSanitize from "rehype-sanitize";
 import rehypeStringify from "rehype-stringify";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
+import { parseExtensions } from "../../shared/markdown/extensions/index.js";
+import { extensionHandler, extensionTitle } from "./extensions/render.js";
+import { applyFenceDisplay } from "./extensions/codeMetadata.js";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 
+import { applyCodeCaptions } from "./codeCaptions.js";
 import { applyHeadingAnchors, phrasingToPlainText } from "./headings.js";
 import { applySyntaxHighlighting } from "./highlight.js";
 import { applyImageSizes } from "./images.js";
@@ -44,16 +46,29 @@ export async function compileMarkdown(
     );
   }
 
-  const diagnostics: Diagnostic[] = [];
+  const {
+    tree: mdast,
+    diagnostics: warnings,
+    fences,
+  } = parseExtensions(source);
+  const diagnostics: Diagnostic[] = warnings.map(
+    ({ severity, code, message, line, column }) => ({
+      severity,
+      code,
+      message,
+      line,
+      column,
+    }),
+  );
   const highlighting = options.highlighting !== false;
-
-  const mdast: MdastRoot = unified()
-    .use(remarkParse)
-    .use(remarkGfm)
-    .parse(source);
 
   neutralizeRawHtml(mdast, diagnostics);
   applyImageSizes(mdast);
+  applyCodeCaptions(
+    mdast,
+    new Map(fences.map((f) => [f.node, f])),
+    diagnostics,
+  );
   const { headings } = applyHeadingAnchors(mdast, diagnostics);
   const { links, assets } = await resolveReferences(
     mdast,
@@ -63,7 +78,10 @@ export async function compileMarkdown(
   const plainText = extractPlainText(mdast);
 
   const hast: HastRoot = await unified()
-    .use(remarkRehype, { allowDangerousHtml: false })
+    .use(remarkRehype, {
+      allowDangerousHtml: false,
+      handlers: { extension: extensionHandler(source, diagnostics) },
+    })
     .run(mdast);
 
   const sanitized: HastRoot = await unified()
@@ -74,6 +92,7 @@ export async function compileMarkdown(
     await applySyntaxHighlighting(sanitized, diagnostics);
   }
 
+  applyFenceDisplay(sanitized, fences);
   attachInternalLinkData(sanitized, links);
 
   const html = unified()
@@ -105,6 +124,10 @@ function extractPlainText(tree: MdastRoot): string {
 
 function blockToPlainText(node: RootContent): string {
   switch (node.type) {
+    case "extension":
+      return [extensionTitle(node), ...node.children.map(blockToPlainText)]
+        .filter(Boolean)
+        .join("\n");
     case "heading":
     case "paragraph":
       return phrasingToPlainText(node.children);
@@ -165,7 +188,7 @@ function attachInternalLinkData(
     // Match against original markdown href stored earlier is unavailable after
     // rewrite. Instead detect editor page URLs via data attribute from context
     // rewrite: resolvePageUrl returns /projects/.../pages/:id
-    const match = /\/pages\/([^/#?]+)/u.exec(href);
+    const match = /^\/projects\/[^/]+\/pages\/([^/#?]+)/u.exec(href);
     if (match?.[1] !== undefined) {
       node.properties = {
         ...node.properties,

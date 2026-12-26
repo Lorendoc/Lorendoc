@@ -14,6 +14,7 @@ import {
   withProjectLock,
   writeFileAtomic,
 } from "../storage/fs.js";
+import { requireRevision, revisionOf } from "../storage/revision.js";
 import { createUniqueShortId } from "../storage/ids.js";
 import type { ProjectStore } from "../projects/store.js";
 import type { Page, PageNode } from "../navigation/types.js";
@@ -43,6 +44,7 @@ export interface CreateDocumentInput {
   parentId: string | null;
   title: string;
   index?: number | undefined;
+  baseRevision?: string | undefined;
 }
 
 export interface UpdateDocumentInput {
@@ -51,8 +53,9 @@ export interface UpdateDocumentInput {
 }
 
 export interface PatchDocumentInput {
-  title?: string;
-  slug?: string;
+  title?: string | undefined;
+  slug?: string | undefined;
+  baseRevision?: string | undefined;
 }
 
 export interface DuplicateDocumentInput {
@@ -83,6 +86,7 @@ export class DocumentService {
   ): Promise<DocumentPayload> {
     return withProjectLock(projectSlug, async () => {
       const navigation = await this.projects.readNavigation(projectSlug);
+      requireRevision(revisionOf(navigation), input.baseRevision);
       const title = sanitizeTitle(input.title);
       const pages = flattenPages(navigation.items);
       const baseName = slugify(title);
@@ -209,6 +213,7 @@ export class DocumentService {
   ): Promise<PageNode> {
     return withProjectLock(projectSlug, async () => {
       const navigation = await this.projects.readNavigation(projectSlug);
+      requireRevision(revisionOf(navigation), input.baseRevision);
       const page = findPageById(navigation.items, documentId);
       if (page === undefined) {
         throw new AppError(404, "DOCUMENT_NOT_FOUND", "Document not found");
@@ -276,6 +281,7 @@ export class DocumentService {
   async deleteDocument(
     projectSlug: string,
     documentId: string,
+    precondition?: { baseRevision: string; navigationRevision: string },
   ): Promise<DeleteDocumentResult> {
     return withProjectLock(projectSlug, async () => {
       const navigation = await this.projects.readNavigation(projectSlug);
@@ -283,6 +289,24 @@ export class DocumentService {
       const target = findPageById(tree, documentId);
       if (target === undefined) {
         throw new AppError(404, "DOCUMENT_NOT_FOUND", "Document not found");
+      }
+
+      if (precondition !== undefined) {
+        requireRevision(
+          revisionOf(navigation),
+          precondition.navigationRevision,
+        );
+        if ((target.children?.length ?? 0) > 0) {
+          throw new AppError(
+            409,
+            "PAGE_HAS_CHILDREN",
+            "Only a leaf page can be deleted through the integration API",
+          );
+        }
+        requireRevision(
+          (await this.getDocument(projectSlug, documentId)).revision,
+          precondition.baseRevision,
+        );
       }
 
       const branch = [target, ...flattenPages(target.children ?? [])];

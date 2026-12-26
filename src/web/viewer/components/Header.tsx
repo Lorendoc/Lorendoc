@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ViewerThemePreference } from "../types";
 
 interface HeaderProps {
+  brand?: { title: string; logoHref?: string } | undefined;
+  links?: { label: string; url: string }[] | undefined;
   theme: ViewerThemePreference;
   resolvedTheme: "light" | "dark";
   onThemeChange: (theme: ViewerThemePreference) => void;
@@ -12,6 +14,8 @@ interface HeaderProps {
 }
 
 export function Header({
+  brand,
+  links,
   theme,
   resolvedTheme,
   onThemeChange,
@@ -21,6 +25,14 @@ export function Header({
 }: HeaderProps) {
   return (
     <header className="viewer-header">
+      {brand ? (
+        <div className="viewer-header-brand">
+          {brand.logoHref ? (
+            <img className="viewer-site-logo" src={brand.logoHref} alt="" />
+          ) : null}
+          <span>{brand.title}</span>
+        </div>
+      ) : null}
       <button
         type="button"
         className="viewer-nav-toggle"
@@ -45,6 +57,15 @@ export function Header({
       </div>
 
       <div className="viewer-header-end">
+        {links?.length ? (
+          <nav aria-label="Header links" className="viewer-site-links">
+            {links.map((link, index) => (
+              <a key={index} href={link.url}>
+                {link.label}
+              </a>
+            ))}
+          </nav>
+        ) : null}
         <ThemeMenu
           theme={theme}
           resolvedTheme={resolvedTheme}
@@ -106,6 +127,7 @@ function ThemeMenu({ theme, resolvedTheme, onThemeChange }: ThemeMenuProps) {
       <button
         type="button"
         className="viewer-theme-button"
+        data-resolved-theme={resolvedTheme}
         aria-label="Color theme"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -114,7 +136,16 @@ function ThemeMenu({ theme, resolvedTheme, onThemeChange }: ThemeMenuProps) {
           setOpen((current) => !current);
         }}
       >
-        {resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />}
+        <MoonIcon />
+        <SunIcon />
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path
+            d="m3 4.5 3 3 3-3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+        </svg>
       </button>
       <ul
         id={menuId}
@@ -139,11 +170,9 @@ function ThemeMenu({ theme, resolvedTheme, onThemeChange }: ThemeMenuProps) {
                 }}
               >
                 <span>{option.label}</span>
-                {selected ? (
-                  <span className="viewer-theme-check" aria-hidden="true">
-                    ✓
-                  </span>
-                ) : null}
+                <span className="viewer-theme-check" aria-hidden="true">
+                  ✓
+                </span>
               </button>
             </li>
           );
@@ -156,6 +185,7 @@ function ThemeMenu({ theme, resolvedTheme, onThemeChange }: ThemeMenuProps) {
 function SunIcon() {
   return (
     <svg
+      className="viewer-sun"
       width="18"
       height="18"
       viewBox="0 0 24 24"
@@ -177,6 +207,7 @@ function SunIcon() {
 function MoonIcon() {
   return (
     <svg
+      className="viewer-moon"
       width="18"
       height="18"
       viewBox="0 0 24 24"

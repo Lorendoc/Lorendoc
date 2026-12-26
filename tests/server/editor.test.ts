@@ -48,6 +48,33 @@ function textBuffer(): Buffer {
   return Buffer.from("not-an-image", "utf8");
 }
 
+it("stores and resets project appearance without changing project identity", async () => {
+  const app = openApp();
+  const url = "/api/v1/projects/appearance-test";
+  expect(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/projects",
+        payload: { title: "Original", slug: "appearance-test" },
+      })
+    ).statusCode,
+  ).toBe(201);
+  const update = (payload: object) =>
+    app.inject({ method: "PUT", url: url + "/appearance", payload });
+
+  const settings = { title: "Public docs", theme: "dark", outline: false };
+  expect((await update(settings)).statusCode).toBe(200);
+  expect((await update({ accent: "red" })).statusCode).toBe(400);
+  expect((await app.inject(url)).json()).toMatchObject({
+    title: "Original",
+    slug: "appearance-test",
+    appearance: settings,
+  });
+  expect((await update({})).json()).not.toHaveProperty("appearance");
+  expect((await app.inject(url)).json()).not.toHaveProperty("appearance");
+});
+
 function createMultipartBody(
   fileName: string,
   content: Buffer,

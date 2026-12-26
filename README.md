@@ -1,7 +1,20 @@
 # Lorendoc
 
 Lorendoc is an open-source, self-hosted documentation management platform built
-around Markdown content.
+around Markdown content. Authors can edit in Visual or Source mode on one
+CodeMirror 6 buffer; Markdown remains the only on-disk document format.
+
+See the [Extended Markdown guide](EXTENDED_MARKDOWN.md) for callouts, code
+metadata, tabs, cards, accordions and local Mermaid diagrams.
+
+## Features
+
+- Preview Markdown while editing and browse the saved documentation with
+  navigation and search by page title or heading.
+- Customize branding, colors, layout, footer and metadata per project.
+- Build static documentation for independent hosting. Export websites as folders
+  or ZIP archives and export or import project sources separately.
+- Automate project, page, navigation and asset work through REST or MCP.
 
 ## Requirements
 
@@ -52,6 +65,36 @@ npm start
 One Fastify process serves the web application and REST API from
 `http://127.0.0.1:3000` by default.
 
+```bash
+npm run build
+node dist/service/build-site.js --data-dir data --project docs --output website
+docker build -t lorendoc-static deploy/nginx
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -v "$PWD/website:/usr/share/nginx/html:ro" lorendoc-static
+```
+
+For a self-contained Nginx image, use the static image as the base and
+`COPY website/ /usr/share/nginx/html/` in a derived Dockerfile. Release tags
+publish the application and its `-static` companion to GHCR for AMD64 and ARM64.
+To use a published version with Compose, set `LORENDOC_IMAGE` to the versioned
+application image, run `docker compose pull`, then
+`docker compose up -d --no-build`.
+
+### Container releases and upgrades
+
+The publishing workflow builds and publishes the two images when a version tag
+points to a commit on `main`. Each image uses the Git tag as its GHCR tag,
+including prerelease suffixes such as `v0.1.0-rc.1`.
+
+Keep application data in a persistent volume. Stop writes and back up the volume
+before upgrading. Keep the prior image and restore the backup into a separate
+volume if a rollback is needed. Verify the restored project before switching
+traffic back.
+
+The [GitHub Pages workflow draft](.github/workflows/pages.yml.disabled) builds
+the public guide in `documentation-data/`. CI verifies the guide under the
+repository path before deployment is enabled.
+
 ## Configuration
 
 Common environment variables:
@@ -64,6 +107,12 @@ Common environment variables:
 - `MAX_ASSET_BYTES`
 - `MAX_IMPORT_BYTES`, `MAX_IMPORT_UNCOMPRESSED_BYTES`, `MAX_IMPORT_FILES`,
   `MAX_IMPORT_FILE_BYTES`, `IMPORT_TTL_MS`
+
+## API and MCP
+
+Keep the administrative editor and its API behind access control on a shared
+host. See the [integration guide](API_MCP.md) for REST authentication, project
+grants, revision checks, OpenAPI and MCP client setup.
 
 ## Data storage
 
@@ -90,8 +139,6 @@ Experimental layouts can be converted with:
 npm run migrate:storage
 npm run migrate:storage -- --restore <backup>
 ```
-
-Do not run conversion against real user data without an explicit backup review.
 
 ## License
 

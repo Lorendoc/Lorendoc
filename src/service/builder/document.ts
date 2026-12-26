@@ -6,14 +6,14 @@ export interface StaticDocumentOptions {
   bodyHtml: string;
   cssHref: string;
   jsHref: string;
+  description?: string | undefined;
+  canonical?: string | undefined;
+  faviconHref?: string | undefined;
   themeBootScript?: string;
 }
 
-const DEFAULT_THEME_BOOT = `(function(){try{var k="lorendoc.viewer.theme";var t=localStorage.getItem(k);var d=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var r=t==="light"||t==="dark"?t:(d?"dark":"light");document.documentElement.setAttribute("data-theme",r);}catch(e){document.documentElement.setAttribute("data-theme","dark");}})();`;
-
 export function wrapStaticHtml(options: StaticDocumentOptions): string {
   const language = options.language ?? "en";
-  const boot = options.themeBootScript ?? DEFAULT_THEME_BOOT;
 
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(language)}">
@@ -21,7 +21,21 @@ export function wrapStaticHtml(options: StaticDocumentOptions): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(options.title)}</title>
-<script>${boot}</script>
+${options.faviconHref ? `<link rel="icon" href="${escapeHtml(options.faviconHref)}">` : ""}
+${
+  options.description
+    ? `<meta name="description" content="${escapeHtml(options.description)}">
+<meta property="og:description" content="${escapeHtml(options.description)}">`
+    : ""
+}
+${
+  options.canonical
+    ? `<link rel="canonical" href="${escapeHtml(options.canonical)}">
+<meta property="og:url" content="${escapeHtml(options.canonical)}">`
+    : ""
+}
+${options.description || options.canonical ? `<meta property="og:title" content="${escapeHtml(options.title)}">` : ""}
+${options.themeBootScript ? `<script>${options.themeBootScript}</script>` : ""}
 <link rel="stylesheet" href="${escapeHtml(options.cssHref)}">
 </head>
 <body>

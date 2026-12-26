@@ -1,6 +1,7 @@
 import { dirname, posix } from "node:path";
 
 import type { Definition, Image, Link, Root as MdastRoot } from "mdast";
+import type { Container } from "../../shared/markdown/extensions/index.js";
 
 import {
   DIAGNOSTIC_CODES,
@@ -51,17 +52,29 @@ export async function resolveReferences(
     entry.node.url = resolved.href;
   }
 
-  const nodes: Array<{
-    kind: "link" | "linkReference" | "image" | "imageReference";
-    node: {
-      type: string;
-      url?: string;
-      identifier?: string;
-      position?: { start?: { line?: number; column?: number } };
-    };
-  }> = [];
+  const nodes: Array<
+    | { kind: "card"; node: Container }
+    | {
+        kind: "link" | "linkReference" | "image" | "imageReference";
+        node: {
+          type: string;
+          url?: string;
+          identifier?: string;
+          position?: { start?: { line?: number; column?: number } };
+        };
+      }
+  > = [];
 
   walk(tree, (node) => {
+    if (node.type === "extension") {
+      const container = node as Container;
+      if (
+        container.name === "card" &&
+        typeof container.settings.href === "string"
+      ) {
+        nodes.push({ kind: "card", node: container });
+      }
+    }
     if (
       node.type === "link" ||
       node.type === "linkReference" ||
@@ -76,6 +89,18 @@ export async function resolveReferences(
   });
 
   for (const entry of nodes) {
+    if (entry.kind === "card") {
+      const card = entry.node;
+      const resolved = await rewriteUrl(
+        String(card.settings.href),
+        diagnostics,
+        context,
+        card,
+      );
+      card.settings.href = resolved.href;
+      links.push(resolved.link);
+      continue;
+    }
     if (entry.kind === "link") {
       const linkNode = entry.node as Link;
       const resolved = await rewriteUrl(

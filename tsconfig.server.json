@@ -8,5 +8,13 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src/service/**/*.ts", "tests/server/**/*.ts", "vitest.config.ts"]
+  "include": [
+    "src/server.ts",
+    "src/shared/**/*.ts",
+    "src/service/**/*.ts",
+    "tests/server/**/*.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "e2e/**/*.ts"
+  ]
 }

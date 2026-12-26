@@ -1,9 +1,42 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { parse, type DefaultTreeAdapterMap } from "parse5";
 
 import { pathExists } from "../storage/fs.js";
 import type { BuildRoute } from "./types.js";
 import { BUILD_DIAGNOSTIC_CODES, type BuildDiagnostic } from "./types.js";
+
+// Inspect generated markup, never the text of code samples or search labels.
+export function inspectDependencies(html: string) {
+  let server = false;
+  let react = false;
+  const pending: DefaultTreeAdapterMap["node"][] = [parse(html)];
+  while (pending.length) {
+    const node = pending.pop();
+    if (!node) break;
+    if ("childNodes" in node)
+      for (const child of node.childNodes) pending.push(child);
+    if (!("attrs" in node)) continue;
+    for (const { name, value } of node.attrs) {
+      if (name === "data-reactroot") react = true;
+      if (name !== "href" && name !== "src" && name !== "action") continue;
+      const url = value.trim();
+      if (/^\/(?:api\/v1|view)(?:[/?#]|$)/u.test(url)) server = true;
+      if (
+        (node.tagName === "script" ||
+          (node.tagName === "link" &&
+            node.attrs.some(
+              (attribute) =>
+                attribute.name === "rel" &&
+                /^(?:stylesheet|modulepreload)$/u.test(attribute.value),
+            ))) &&
+        /(?:^|\/)react(?:-dom)?[.\-/]/iu.test(url)
+      )
+        react = true;
+    }
+  }
+  return { server, react };
+}
 
 export async function validateGeneratedWebsite(options: {
   stagingRoot: string;
@@ -51,7 +84,8 @@ export async function validateGeneratedWebsite(options: {
       });
     }
 
-    if (html.includes("/api/v1/") || html.includes('"/view/')) {
+    const dependencies = inspectDependencies(html);
+    if (dependencies.server) {
       errors.push({
         severity: "error",
         code: BUILD_DIAGNOSTIC_CODES.OUTPUT_VALIDATION_FAILED,
@@ -62,11 +96,7 @@ export async function validateGeneratedWebsite(options: {
       });
     }
 
-    if (
-      html.includes("react-dom") ||
-      html.includes("data-reactroot") ||
-      /\/static\/.*react/i.test(html)
-    ) {
+    if (dependencies.react) {
       errors.push({
         severity: "error",
         code: BUILD_DIAGNOSTIC_CODES.OUTPUT_VALIDATION_FAILED,
@@ -81,6 +111,7 @@ export async function validateGeneratedWebsite(options: {
   for (const required of [
     "static/viewer.css",
     "static/viewer.js",
+    "static/mermaid.min.js",
     "static/search.json",
   ]) {
     if (!(await pathExists(join(stagingRoot, ...required.split("/"))))) {

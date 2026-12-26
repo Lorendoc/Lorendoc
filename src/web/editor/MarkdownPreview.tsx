@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { ApiError, compilePreview } from "../client/api";
+import {
+  initializeExtensions,
+  revealContainers,
+} from "../content/extensions/initialize";
 import type { PreviewDiagnostic, PreviewDocument } from "../types";
 
 const PREVIEW_DEBOUNCE_MS = 350;
@@ -36,6 +40,11 @@ export function MarkdownPreview({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+
+  useEffect(() => {
+    if (visible && containerRef.current)
+      return initializeExtensions(containerRef.current);
+  }, [visible, html]);
 
   useEffect(() => {
     if (!visible || projectSlug === null || pageId === null) {
@@ -146,6 +155,7 @@ export function MarkdownPreview({
       root.querySelector(`#${cssEscape(decoded)}`) ??
       root.querySelector(`[id="${CSS.escape(decoded)}"]`);
     if (element instanceof HTMLElement) {
+      revealContainers(element);
       element.scrollIntoView({ block: "start", behavior: "smooth" });
     }
   }

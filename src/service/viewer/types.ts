@@ -1,4 +1,5 @@
 import type { Heading } from "../markdown/types.js";
+import type { Appearance } from "../projects/appearance.js";
 
 export interface ViewerLink {
   title: string;
@@ -6,6 +7,9 @@ export interface ViewerLink {
 }
 
 export interface ViewerProject {
+  appearance?: Appearance;
+  logoHref?: string;
+  faviconHref?: string;
   title: string;
   slug: string;
 }

@@ -218,10 +218,8 @@ export async function withProjectLock<T>(
     release = resolvePromise;
   });
 
-  projectLocks.set(
-    projectId,
-    previous.then(() => current),
-  );
+  const queued = previous.then(() => current);
+  projectLocks.set(projectId, queued);
 
   await previous;
 
@@ -229,7 +227,7 @@ export async function withProjectLock<T>(
     return await operation();
   } finally {
     release?.();
-    if (projectLocks.get(projectId) === current) {
+    if (projectLocks.get(projectId) === queued) {
       projectLocks.delete(projectId);
     }
   }

@@ -1,6 +1,7 @@
+import { linkOutsideAsset } from "./linkOutsideAsset.js";
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion */
 /* eslint-disable @typescript-eslint/no-unnecessary-type-parameters */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -99,7 +100,7 @@ describe("markdown preview API", () => {
         url: `/api/v1/projects/${project.slug}/preview`,
         payload: {
           pageId: document.id,
-          source: "# Unsaved Draft\n\nHello preview.",
+          source: "# Unsaved Draft\n\n:::tip[Draft]\nHello preview.\n:::",
         },
       }),
     );
@@ -107,6 +108,8 @@ describe("markdown preview API", () => {
     expect(preview.html).toContain('<h1 id="unsaved-draft">Unsaved Draft</h1>');
     expect(preview.headings[0]?.id).toBe("unsaved-draft");
     expect(preview.plainText).toContain("Hello preview.");
+    expect(preview.html).toContain("ld-callout ld-callout-tip");
+    expect(preview.html).not.toContain(":::tip");
     expect(readFileSync(savedPath, "utf8")).toBe(before);
   });
 
@@ -212,7 +215,7 @@ describe("markdown preview API", () => {
     );
   });
 
-  it("does not follow symlinked assets", async () => {
+  it("does not follow symlinked assets", async ({ skip }) => {
     const dataRoot = createDataRoot();
     const app = openApp(dataRoot);
     const project = json<ProjectRecord>(
@@ -230,8 +233,6 @@ describe("markdown preview API", () => {
       }),
     );
 
-    const outside = join(dataRoot, "secret.png");
-    writeFileSync(outside, pngBuffer());
     const imagesRoot = join(
       dataRoot,
       "projects",
@@ -239,8 +240,8 @@ describe("markdown preview API", () => {
       "assets",
       "images",
     );
-    const { symlinkSync } = await import("node:fs");
-    symlinkSync(outside, join(imagesRoot, "linked.png"));
+    if (!linkOutsideAsset(dataRoot, imagesRoot, pngBuffer()))
+      skip("This Windows environment does not permit filesystem links");
 
     const preview = json<PreviewDocument>(
       await app.inject({

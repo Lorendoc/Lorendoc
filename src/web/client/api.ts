@@ -254,6 +254,23 @@ export async function listAssets(projectId: string): Promise<AssetSummary[]> {
   return response.items;
 }
 
+export function getProject(slug: string): Promise<ProjectRecord> {
+  return requestJson(`/api/v1/projects/${encodeURIComponent(slug)}`);
+}
+
+export function saveAppearance(
+  slug: string,
+  appearance: NonNullable<ProjectRecord["appearance"]>,
+): Promise<ProjectRecord> {
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(slug)}/appearance`,
+    {
+      method: "PUT",
+      body: JSON.stringify(appearance),
+    },
+  );
+}
+
 export async function uploadAsset(
   projectId: string,
   file: File,

@@ -219,6 +219,7 @@ export class ProjectImportService {
 
         const now = nowIso();
         const record: ProjectRecord = {
+          ...validated.project,
           title,
           slug,
           createdAt: validated.project.createdAt || now,

@@ -1,6 +1,7 @@
 import type { Root as MdastRoot, Html, PhrasingContent, Text } from "mdast";
 import type { Schema } from "hast-util-sanitize";
 import { defaultSchema } from "rehype-sanitize";
+import { cardIconClasses } from "./extensions/containers.js";
 
 import { DIAGNOSTIC_CODES, type Diagnostic } from "./types.js";
 
@@ -8,6 +9,29 @@ const CUSTOM_ANCHOR_PATTERN = /\s*\{#([\p{L}][\p{L}\p{N}_:-]*)\}\s*$/u;
 
 export function createSanitizeSchema(): Schema {
   const attributes = { ...(defaultSchema.attributes ?? {}) };
+  attributes.details = [
+    ...(attributes.details ?? []),
+    ["className", "ld-accordion"],
+    ["open", true],
+  ];
+  attributes.div = [
+    ...(attributes.div ?? []),
+    [
+      "className",
+      /^ld-callout(?:-(?:note|info|tip|warning|danger|title|body))?$/u,
+      /^ld-card(?:-(?:title|body|icon))?$/u,
+      /^ld-cards(?:-[1-4])?$/u,
+      "ld-accordion-body",
+      "ld-tabs",
+      "ld-code-tabs",
+      "ld-tab-panel",
+      "ld-tab-label",
+      ...cardIconClasses,
+    ],
+    ["role", "note"],
+    ["ariaLabel"],
+    ["ariaHidden", "true"],
+  ];
 
   attributes.code = [...(attributes.code ?? []), ["className", /^language-./]];
   attributes.span = [...(attributes.span ?? []), ["className"], ["style"]];
@@ -47,6 +71,14 @@ export function createSanitizeSchema(): Schema {
     ...(attributes.img ?? []),
     ["width", /^\d+$/u],
     ["height", /^\d+$/u],
+  ];
+  attributes.p = [
+    ...(attributes.p ?? []),
+    ["className", /^(?:ld-code-title|ld-code-desc)$/u],
+  ];
+  attributes.blockquote = [
+    ...(attributes.blockquote ?? []),
+    ["className", /^(?:ld-code-title|ld-code-desc)$/u],
   ];
 
   return {

@@ -31,7 +31,7 @@ export function filterSearchEntries(
     return [];
   }
 
-  const normalized = query.trim().toLowerCase();
+  const normalized = normalizeSearchText(query.trim());
   if (normalized.length === 0) {
     return [];
   }
@@ -46,21 +46,27 @@ export function filterSearchEntries(
         breadcrumbs: entry.breadcrumbs,
         href: entry.href,
       });
+      if (results.length === 50) return results;
     }
 
     for (const heading of entry.headings) {
-      if (heading.title.toLowerCase().includes(normalized)) {
+      if (normalizeSearchText(heading.title).includes(normalized)) {
         results.push({
           key: `heading:${entry.pageId}:${heading.href}`,
           title: heading.title,
           breadcrumbs: entry.breadcrumbs,
           href: heading.href,
         });
+        if (results.length === 50) return results;
       }
     }
   }
 
-  return results.slice(0, 50);
+  return results;
+}
+
+function normalizeSearchText(value: string): string {
+  return value.normalize("NFC").toLowerCase();
 }
 
 function matchesEntry(
@@ -68,8 +74,8 @@ function matchesEntry(
   normalized: string,
 ): boolean {
   return (
-    entry.title.toLowerCase().includes(normalized) ||
-    entry.slug.toLowerCase().includes(normalized) ||
-    entry.breadcrumbs.toLowerCase().includes(normalized)
+    normalizeSearchText(entry.title).includes(normalized) ||
+    normalizeSearchText(entry.slug).includes(normalized) ||
+    normalizeSearchText(entry.breadcrumbs).includes(normalized)
   );
 }

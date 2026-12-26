@@ -52,4 +52,18 @@ describe("viewer search filter", () => {
     expect(filterSearchIndex(index, "   ")).toEqual([]);
     expect(filterSearchIndex(index, "zzz")).toEqual([]);
   });
+
+  it("matches canonically equivalent Unicode and limits results in order", () => {
+    const example = index.entries[0];
+    if (!example) throw Error("Missing search fixture");
+    const entries = Array.from({ length: 60 }, (_, position) => ({
+      ...example,
+      pageId: String(position),
+      title: "Café setup",
+      headings: [],
+    }));
+    const found = filterSearchIndex({ ...index, entries }, "CAFE\u0301");
+    expect(found).toHaveLength(50);
+    expect(found.at(-1)?.key).toBe("page:49");
+  });
 });

@@ -2,11 +2,11 @@
   "extends": "./tsconfig.server.json",
   "compilerOptions": {
     "noEmit": false,
-    "rootDir": "src/service",
+    "rootDir": "src",
     "outDir": "dist",
     "sourceMap": true,
     "declaration": false
   },
-  "include": ["src/service/**/*.ts"],
+  "include": ["src/server.ts", "src/service/**/*.ts"],
   "exclude": ["tests"]
 }

@@ -2,15 +2,17 @@ import type { ViewerThemePreference } from "./types";
 
 export const VIEWER_THEME_STORAGE_KEY = "lorendoc.viewer.theme";
 
-export function loadThemePreference(): ViewerThemePreference {
+export function loadThemePreference(
+  fallback: ViewerThemePreference = "system",
+): ViewerThemePreference {
   if (typeof window === "undefined") {
-    return "system";
+    return fallback;
   }
   const stored = window.localStorage.getItem(VIEWER_THEME_STORAGE_KEY);
   if (stored === "light" || stored === "dark" || stored === "system") {
     return stored;
   }
-  return "system";
+  return fallback;
 }
 
 export function saveThemePreference(theme: ViewerThemePreference): void {

@@ -16,6 +16,12 @@ import {
 import { createZipStreamFromRoot } from "./archive.js";
 
 export class ProjectExportService {
+  private readonly pending = new Set<Promise<void>>();
+
+  async waitForCleanup(): Promise<void> {
+    await Promise.all(this.pending);
+  }
+
   constructor(
     private readonly projects: ProjectStore,
     private readonly dataRoot: string,
@@ -28,7 +34,6 @@ export class ProjectExportService {
     cleanup: () => Promise<void>;
     fileCount: number;
   }> {
-    const project = await this.projects.readProject(projectSlug);
     const staging = join(
       this.dataRoot,
       "temp",
@@ -39,6 +44,7 @@ export class ProjectExportService {
 
     try {
       await withProjectLock(projectSlug, async () => {
+        const project = await this.projects.readProject(projectSlug);
         const paths = this.projects.getPaths(projectSlug);
         await mkdir(staging, { recursive: true });
         await mkdir(join(staging, "content"), { recursive: true });
@@ -73,8 +79,23 @@ export class ProjectExportService {
       });
 
       const { stream, fileCount } = await createZipStreamFromRoot(staging);
-      const cleanup = async (): Promise<void> => {
-        await removeDirectoryIfExists(staging);
+      // A successful stream can emit both end and close. All terminal events
+      // must share the same removal, including when a download is cancelled.
+      let removal: Promise<void> | undefined;
+      const cleanup = (): Promise<void> => {
+        if (removal) return removal;
+        const task = removeDirectoryIfExists(staging).catch((err: unknown) => {
+          this.logger.warn(
+            { err, projectSlug },
+            "Project export cleanup failed",
+          );
+        });
+        removal = task;
+        this.pending.add(task);
+        void task.then(() => {
+          this.pending.delete(task);
+        });
+        return task;
       };
 
       stream.on("error", () => {
@@ -107,7 +128,7 @@ export class ProjectExportService {
           format: "project-zip",
           errorCode: error instanceof AppError ? error.code : "EXPORT_FAILED",
         },
-        "Website export failed",
+        "Project export failed",
       );
       if (error instanceof AppError) {
         throw error;

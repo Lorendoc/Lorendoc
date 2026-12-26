@@ -11,7 +11,7 @@ import {
 import { ProjectStore } from "./projects/store.js";
 
 const shutdownTimeoutMs = 10_000;
-const productionWebRoot = fileURLToPath(new URL("./static", import.meta.url));
+const productionWebRoot = fileURLToPath(new URL("../static", import.meta.url));
 
 function writeStartupError(error: unknown): void {
   const errorType = error instanceof Error ? error.name : "UnknownError";
@@ -73,6 +73,7 @@ async function start(): Promise<void> {
     const sharedOptions = {
       logger,
       dataRoot: config.DATA_DIR,
+      integrationGrants: process.env.LORENDOC_INTEGRATION_GRANTS,
       exportRoot,
       maxAssetBytes: config.MAX_ASSET_BYTES,
       maxImportBytes: config.MAX_IMPORT_BYTES,

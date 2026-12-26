@@ -1,5 +1,11 @@
 import "./viewer.css";
+import { setDiagramBundle } from "../content/extensions/mermaid";
+import {
+  initializeExtensions,
+  revealContainers,
+} from "../content/extensions/initialize";
 import { pickActiveHeadingId, prefersReducedMotion } from "./scrollspy";
+import { keepSearchFocus, searchOptionId } from "./searchFocus";
 import {
   filterSearchEntries,
   type FilterableSearchIndex,
@@ -37,6 +43,7 @@ function boot(): void {
   const pageDepth = Number(root.dataset.pageDepth ?? "0");
   const main = document.querySelector(".viewer-main");
   const article = document.querySelector("#viewer-article");
+  if (article instanceof HTMLElement) initializeExtensions(article);
 
   initTheme(root);
   initNavigation(root);
@@ -52,7 +59,10 @@ function boot(): void {
 }
 
 function initTheme(root: HTMLElement): void {
-  let preference = loadThemePreference();
+  const fallback = root.dataset.defaultTheme;
+  let preference = loadThemePreference(
+    fallback === "light" || fallback === "dark" ? fallback : "system",
+  );
   let systemDark = systemPrefersDark();
   applyTheme(root, preference, systemDark);
 
@@ -124,6 +134,9 @@ function applyTheme(
   systemDark: boolean,
 ): void {
   const resolved = resolveTheme(preference, systemDark);
+  root
+    .querySelector(".viewer-theme-button")
+    ?.setAttribute("data-resolved-theme", resolved);
   root.setAttribute("data-theme", resolved);
   document.documentElement.setAttribute("data-theme", resolved);
 
@@ -250,27 +263,40 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
   const overlay: HTMLElement = overlayNode;
 
   const input = overlay.querySelector(".viewer-search-input");
+  const dialog = overlay.querySelector(".viewer-search-dialog");
   const resultsList = overlay.querySelector("#viewer-search-results");
   const openTriggers = root.querySelectorAll(".viewer-search-trigger");
   let index: FilterableSearchIndex | null = null;
   let loading: Promise<void> | null = null;
   let activeIndex = 0;
   let results: SearchResultItem[] = [];
+  let previousFocus: Element | null = null;
 
   function openSearch(): void {
+    if (!overlay.hasAttribute("hidden")) return;
+    previousFocus = document.activeElement;
     overlay.removeAttribute("hidden");
+    if (input instanceof HTMLInputElement) {
+      input.value = "";
+      input.focus();
+    }
+    renderResults("");
     void ensureIndex().then(() => {
-      if (input instanceof HTMLInputElement) {
-        input.value = "";
-        input.focus();
-      }
-      renderResults("");
+      if (!overlay.hasAttribute("hidden") && input instanceof HTMLInputElement)
+        renderResults(input.value);
     });
   }
 
   function closeSearch(): void {
     overlay.setAttribute("hidden", "");
+    if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+      previousFocus.focus({ preventScroll: true });
   }
+
+  if (dialog instanceof HTMLElement)
+    dialog.addEventListener("keydown", (event) => {
+      keepSearchFocus(dialog, event);
+    });
 
   openTriggers.forEach((trigger) => {
     trigger.addEventListener("click", (event) => {
@@ -331,6 +357,7 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
       event.preventDefault();
       const selected = results[activeIndex];
       if (selected !== undefined) {
+        closeSearch();
         window.location.href = selected.href;
       }
     }
@@ -340,15 +367,18 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
     if (!(resultsList instanceof HTMLElement)) {
       return;
     }
-    resultsList
-      .querySelectorAll(".viewer-search-result")
-      .forEach((node, index) => {
-        node.classList.toggle("is-active", index === activeIndex);
-        node.setAttribute(
-          "aria-selected",
-          index === activeIndex ? "true" : "false",
-        );
-      });
+    if (results[activeIndex])
+      input?.setAttribute("aria-activedescendant", searchOptionId(activeIndex));
+    else input?.removeAttribute("aria-activedescendant");
+    resultsList.querySelectorAll('[role="option"]').forEach((node, index) => {
+      node
+        .querySelector(".viewer-search-result")
+        ?.classList.toggle("is-active", index === activeIndex);
+      node.setAttribute(
+        "aria-selected",
+        index === activeIndex ? "true" : "false",
+      );
+    });
   }
 
   function renderResults(query: string): void {
@@ -357,6 +387,7 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
     }
     results = filterSearchEntries(index, query);
     activeIndex = 0;
+    input?.removeAttribute("aria-activedescendant");
     resultsList.replaceChildren();
 
     if (query.trim().length === 0) {
@@ -377,6 +408,7 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
 
     for (const [indexValue, result] of results.entries()) {
       const item = document.createElement("li");
+      item.id = searchOptionId(indexValue);
       item.setAttribute("role", "option");
       item.setAttribute(
         "aria-selected",
@@ -401,12 +433,14 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
         syncActive();
       });
       button.addEventListener("click", () => {
+        closeSearch();
         window.location.href = result.href;
       });
 
       item.append(button);
       resultsList.append(item);
     }
+    syncActive();
   }
 
   async function ensureIndex(): Promise<void> {
@@ -441,7 +475,10 @@ function initSearch(root: HTMLElement, pageDepth: number): void {
           })),
         })),
       };
-    })();
+    })().catch(() => {
+      index = null;
+      loading = null;
+    });
     await loading;
   }
 }
@@ -532,6 +569,7 @@ function scrollToHeading(
   if (element === null) {
     return;
   }
+  revealContainers(element);
 
   if (scrollRoot === null) {
     element.scrollIntoView({
@@ -550,6 +588,9 @@ function scrollToHeading(
   });
 }
 
+if (document.currentScript instanceof HTMLScriptElement) {
+  setDiagramBundle(new URL("mermaid.min.js", document.currentScript.src).href);
+}
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", boot);
 } else {
