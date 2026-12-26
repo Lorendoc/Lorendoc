@@ -1,0 +1,52 @@
+# GitHub Pages deployment is deferred.
+# name: Deploy documentation to Pages
+# on:
+#   workflow_dispatch:
+#     inputs:
+#       project:
+#         description: Project slug
+#         required: true
+#         type: string
+#       data_directory:
+#         description: Repository directory containing projects
+#         default: documentation-data
+#         required: true
+#         type: string
+# permissions: {}
+# concurrency:
+#   group: pages
+#   cancel-in-progress: false
+# jobs:
+#   build:
+#     runs-on: ubuntu-latest
+#     permissions:
+#       contents: read
+#     steps:
+#       - uses: actions/checkout@v6
+#       - uses: actions/setup-node@v6
+#         with:
+#           node-version-file: .node-version
+#           cache: npm
+#       - run: npm ci
+#       - run: npm run build
+#       - env:
+#           PROJECT: ${{ inputs.project }}
+#           DATA_DIRECTORY: ${{ inputs.data_directory }}
+#         run:
+#           node dist/service/build-site.js --data-dir "$DATA_DIRECTORY" --project
+#           "$PROJECT" --output pages-output
+#       - uses: actions/upload-pages-artifact@v3
+#         with:
+#           path: pages-output
+#   deploy:
+#     needs: build
+#     runs-on: ubuntu-latest
+#     permissions:
+#       pages: write
+#       id-token: write
+#     environment:
+#       name: github-pages
+#       url: ${{ steps.deployment.outputs.page_url }}
+#     steps:
+#       - id: deployment
+#         uses: actions/deploy-pages@v4

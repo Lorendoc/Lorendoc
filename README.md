@@ -56,6 +56,45 @@ npm start
 One Fastify process serves the web application and REST API from
 `http://127.0.0.1:3000` by default.
 
+## Deployment
+
+Start the application with Docker Compose using `docker compose up -d --build`.
+The editor is available at `http://127.0.0.1:3000`. Set `LORENDOC_PORT` to
+change the host port. Compose stores projects and exports in the named
+`lorendoc-data` volume. Preserve that volume when updating the application. Back
+up the volume with the application stopped. To restore, stop the application,
+restore the backup into a fresh volume, then restart and verify the project list
+before switching traffic.
+
+For folder exports outside the data volume, mount a writable directory at
+`/exports` and set `EXPORT_DIR=/exports` in the Compose service. Bind-mounted
+directories must be writable by the runtime user. The default Compose port binds
+to loopback. Keep the editor behind an access-controlled endpoint when deploying
+it on a shared host.
+
+Build a static site from a project already stored in the flat project layout.
+The output directory must be new, outside the data directory and under an
+existing parent. Use a copy of the input data when another process is building
+or editing the same project.
+
+```bash
+npm run build
+node dist/service/build-site.js --data-dir data --project docs --output website
+docker build -t lorendoc-static deploy/nginx
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -v "$PWD/website:/usr/share/nginx/html:ro" lorendoc-static
+```
+
+For a self-contained Nginx image, use the static image as the base and
+`COPY website/ /usr/share/nginx/html/` in a derived Dockerfile. Release tags
+publish the application and its `-static` companion to GHCR for AMD64 and ARM64.
+To use a published version with Compose, set `LORENDOC_IMAGE` to the versioned
+application image, run `docker compose pull`, then
+`docker compose up -d --no-build`.
+
+GitHub Pages deployment is deferred. The commented draft lives in
+[`.github/workflows/pages.yml.disabled`](.github/workflows/pages.yml.disabled).
+
 ## Configuration
 
 Common environment variables:
