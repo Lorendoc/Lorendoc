@@ -54,6 +54,13 @@ verify_project() {
 }
 
 start_app lorendoc:ci "$volume"
+health=""
+for _ in {1..25}; do
+  health=$(docker inspect --format '{{.State.Health.Status}}' "$app")
+  [[ $health == healthy ]] && break
+  sleep 1
+done
+test "$health" = healthy
 verify_project
 docker stop "$app" >/dev/null
 docker rm "$app" >/dev/null

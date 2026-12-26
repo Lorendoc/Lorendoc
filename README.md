@@ -7,6 +7,15 @@ CodeMirror 6 buffer; Markdown remains the only on-disk document format.
 See the [Extended Markdown guide](EXTENDED_MARKDOWN.md) for callouts, code
 metadata, tabs, cards, accordions and local Mermaid diagrams.
 
+## Features
+
+- Preview Markdown while editing and browse the saved documentation with
+  navigation and search by page title or heading.
+- Customize branding, colors, layout, footer and metadata per project.
+- Build static documentation for independent hosting. Export websites as folders
+  or ZIP archives and export or import project sources separately.
+- Automate project, page, navigation and asset work through REST or MCP.
+
 ## Requirements
 
 - Node.js 24 LTS (the exact development version is in `.node-version`)
@@ -66,13 +75,25 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 
 For a self-contained Nginx image, use the static image as the base and
 `COPY website/ /usr/share/nginx/html/` in a derived Dockerfile. Release tags
-publish the application and its `-static`.
+publish the application and its `-static` companion to GHCR for AMD64 and ARM64.
 To use a published version with Compose, set `LORENDOC_IMAGE` to the versioned
 application image, run `docker compose pull`, then
 `docker compose up -d --no-build`.
 
-GitHub Pages deployment is deferred. The commented draft lives in
-[`.github/workflows/pages.yml.disabled`](.github/workflows/pages.yml.disabled).
+### Container releases and upgrades
+
+The publishing workflow builds and publishes the two images when a version tag
+points to a commit on `main`. Each image uses the Git tag as its GHCR tag,
+including prerelease suffixes such as `v0.1.0-rc.1`.
+
+Keep application data in a persistent volume. Stop writes and back up the volume
+before upgrading. Keep the prior image and restore the backup into a separate
+volume if a rollback is needed. Verify the restored project before switching
+traffic back.
+
+The [GitHub Pages workflow draft](.github/workflows/pages.yml.disabled) builds
+the public guide in `documentation-data/`. CI verifies the guide under the
+repository path before deployment is enabled.
 
 ## Configuration
 
@@ -89,8 +110,9 @@ Common environment variables:
 
 ## API and MCP
 
-See the [integration guide](API_MCP.md) for REST authentication, OpenAPI and MCP
-client setup.
+Keep the administrative editor and its API behind access control on a shared
+host. See the [integration guide](API_MCP.md) for REST authentication, project
+grants, revision checks, OpenAPI and MCP client setup.
 
 ## Data storage
 

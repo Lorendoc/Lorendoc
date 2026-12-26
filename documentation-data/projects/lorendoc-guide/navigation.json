@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "abcdefghjk",
+      "title": "Getting Started",
+      "slug": "getting-started",
+      "file": "getting-started.md",
+      "children": [
+        {
+          "id": "mnpqrstvw1",
+          "title": "Installation",
+          "slug": "installation",
+          "file": "installation.md"
+        }
+      ]
+    }
+  ]
+}
