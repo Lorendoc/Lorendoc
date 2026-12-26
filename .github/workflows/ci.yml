@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, "verify/ld-1010"]
+    branches: [main, "verify/**"]
 permissions:
   contents: read
 jobs:

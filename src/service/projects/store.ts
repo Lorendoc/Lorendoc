@@ -310,6 +310,7 @@ export class ProjectStore {
   async updateProjectRecord(
     projectSlug: string,
     input: UpdateProjectInput,
+    checkCurrent?: (project: ProjectRecord) => void,
   ): Promise<ProjectRecord> {
     const currentSlug = normalizeProjectSlug(projectSlug);
     const title = input.title.trim();
@@ -329,6 +330,7 @@ export class ProjectStore {
     if (nextSlug === currentSlug) {
       return withProjectLock(currentSlug, async () => {
         const project = await this.readProject(currentSlug);
+        checkCurrent?.(project);
         project.title = title;
         project.updatedAt = nowIso();
         await this.writeProjectRecord(project);
@@ -358,6 +360,7 @@ export class ProjectStore {
 
       await assertProjectRootInsideProjects(currentPaths);
       const existing = await this.readProject(currentSlug);
+      checkCurrent?.(existing);
       await renamePath(currentPaths.projectRoot, nextPaths.projectRoot);
 
       const { moveBuildArtifacts } = await import("../builder/report.js");

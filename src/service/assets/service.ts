@@ -186,37 +186,39 @@ export class AssetService {
     assetId: string,
     force: boolean,
   ): Promise<DeleteAssetResult> {
-    const assetFile = joinProjectRelativePath("assets", "images", assetId);
-    const navigation = await this.projects.readNavigation(projectId);
-    const pages = flattenPages(navigation.items);
-    const pagePaths = buildPagePaths(navigation.items);
-    const usedBy = await this.findAssetUsage(
-      projectId,
-      assetFile,
-      pages,
-      pagePaths,
-    );
-
-    if (usedBy.length > 0 && !force) {
-      throw new AppError(
-        409,
-        "ASSET_IN_USE",
-        "Asset is referenced by documents",
-        { usedBy },
+    return withProjectLock(projectId, async () => {
+      const assetFile = joinProjectRelativePath("assets", "images", assetId);
+      const navigation = await this.projects.readNavigation(projectId);
+      const pages = flattenPages(navigation.items);
+      const pagePaths = buildPagePaths(navigation.items);
+      const usedBy = await this.findAssetUsage(
+        projectId,
+        assetFile,
+        pages,
+        pagePaths,
       );
-    }
 
-    const absolutePath = await this.projects.resolveProjectPath(
-      projectId,
-      assetFile,
-    );
-    if (!(await pathExists(absolutePath))) {
-      throw new AppError(404, "ASSET_NOT_FOUND", "Asset not found");
-    }
+      if (usedBy.length > 0 && !force) {
+        throw new AppError(
+          409,
+          "ASSET_IN_USE",
+          "Asset is referenced by documents",
+          { usedBy },
+        );
+      }
 
-    await removeFileIfExists(absolutePath);
-    this.logger.debug({ projectId, assetId }, "Deleted asset");
-    return { usedBy };
+      const absolutePath = await this.projects.resolveProjectPath(
+        projectId,
+        assetFile,
+      );
+      if (!(await pathExists(absolutePath))) {
+        throw new AppError(404, "ASSET_NOT_FOUND", "Asset not found");
+      }
+
+      await removeFileIfExists(absolutePath);
+      this.logger.debug({ projectId, assetId }, "Deleted asset");
+      return { usedBy };
+    });
   }
 
   async getAsset(

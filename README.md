@@ -66,7 +66,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 
 For a self-contained Nginx image, use the static image as the base and
 `COPY website/ /usr/share/nginx/html/` in a derived Dockerfile. Release tags
-publish the application and its `-static` companion to GHCR for AMD64 and ARM64.
+publish the application and its `-static`.
 To use a published version with Compose, set `LORENDOC_IMAGE` to the versioned
 application image, run `docker compose pull`, then
 `docker compose up -d --no-build`.
@@ -86,6 +86,11 @@ Common environment variables:
 - `MAX_ASSET_BYTES`
 - `MAX_IMPORT_BYTES`, `MAX_IMPORT_UNCOMPRESSED_BYTES`, `MAX_IMPORT_FILES`,
   `MAX_IMPORT_FILE_BYTES`, `IMPORT_TTL_MS`
+
+## API and MCP
+
+See the [integration guide](API_MCP.md) for REST authentication, OpenAPI and MCP
+client setup.
 
 ## Data storage
 

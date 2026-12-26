@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 
+import { requireRevision, revisionOf } from "../storage/revision.js";
 import type { ProjectStore } from "../projects/store.js";
 import { AppError, nowIso, withProjectLock } from "../storage/fs.js";
 import {
@@ -25,6 +26,7 @@ export interface MovePageInput {
   pageId: string;
   parentId: string | null;
   index: number;
+  baseRevision?: string | undefined;
 }
 
 export class NavigationService {
@@ -50,9 +52,11 @@ export class NavigationService {
     projectSlug: string,
     pageId: string,
     title: string,
+    baseRevision?: string,
   ): Promise<PageNode> {
     return withProjectLock(projectSlug, async () => {
       const navigation = await this.projects.readNavigation(projectSlug);
+      requireRevision(revisionOf(navigation), baseRevision);
       const page = findPageById(navigation.items, pageId);
       if (page === undefined) {
         throw new AppError(404, "PAGE_NOT_FOUND", "Page not found");
@@ -71,6 +75,7 @@ export class NavigationService {
   ): Promise<{ navigation: NavigationDocument; items: PageNode[] }> {
     return withProjectLock(projectSlug, async () => {
       const navigation = await this.projects.readNavigation(projectSlug);
+      requireRevision(revisionOf(navigation), input.baseRevision);
       const tree = clonePages(navigation.items);
       const location = findPageLocation(tree, input.pageId);
       if (location === undefined) {

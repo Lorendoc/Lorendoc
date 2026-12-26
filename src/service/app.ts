@@ -19,6 +19,7 @@ interface BuildAppOptions {
   maxImportFiles?: number;
   maxImportFileBytes?: number;
   importTtlMs?: number;
+  integrationGrants?: string | undefined;
 }
 
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
@@ -50,6 +51,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   void app.register(async (instance) => {
     await registerEditorRoutes(instance, {
       dataRoot: options.dataRoot ?? "data",
+      integrationGrants: options.integrationGrants,
       exportRoot: options.exportRoot,
       maxAssetBytes: options.maxAssetBytes ?? 5 * 1024 * 1024,
       maxImportBytes: options.maxImportBytes ?? 100 * 1024 * 1024,
