@@ -91,9 +91,10 @@ before upgrading. Keep the prior image and restore the backup into a separate
 volume if a rollback is needed. Verify the restored project before switching
 traffic back.
 
-The [GitHub Pages workflow draft](.github/workflows/pages.yml.disabled) builds
-the public guide in `documentation-data/`. CI verifies the guide under the
-repository path before deployment is enabled.
+Read the [public documentation](https://lorendoc.github.io/Lorendoc/). The
+[GitHub Pages workflow](.github/workflows/pages.yml) builds the guide in
+`documentation-data/` and deploys it on demand from the default branch. CI
+verifies the site under the repository path.
 
 ## Configuration
 
