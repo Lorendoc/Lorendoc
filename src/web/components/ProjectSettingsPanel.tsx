@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { validateProjectSlug, validateProjectTitle } from "../projectSlug";
 import { slugify } from "../slugify";
 import type { ProjectRecord } from "../types";
+import { AppearanceSettings } from "./AppearanceSettings";
 
 interface ProjectSettingsPanelProps {
   project: ProjectRecord;
@@ -148,6 +149,12 @@ function ProjectSettingsForm({
           </button>
         </div>
       </form>
+
+      <AppearanceSettings
+        key={project.slug}
+        slug={project.slug}
+        projectTitle={project.title}
+      />
 
       <section className="project-settings-data" aria-label="Project data">
         <h3>Project data</h3>

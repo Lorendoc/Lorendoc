@@ -41,10 +41,13 @@ describe("tableOps", () => {
     model = insertColumn(model, 0, "right");
     expect(model.header).toHaveLength(3);
     expect(model.rows[0]).toEqual(["a", "", "b"]);
-    model = deleteColumn(model, 1)!;
+    const pair = deleteColumn(model, 1);
+    if (!pair) throw Error("Expected two columns");
+    model = pair;
     expect(model.rows[0]).toEqual(["a", "b"]);
-    expect(deleteColumn(model, 0)).not.toBeNull();
-    expect(deleteColumn(deleteColumn(model, 0)!, 0)).toBeNull();
+    const single = deleteColumn(model, 0);
+    if (!single) throw Error("Expected a single column");
+    expect(deleteColumn(single, 0)).toBeNull();
   });
 
   it("moves and duplicates columns and rows", () => {
@@ -107,7 +110,7 @@ describe("cell inline markdown", () => {
 
   it("renders a safe inline subset without raw HTML injection", () => {
     const fragment = renderInlineMarkdown(
-      '**bold** *em* ~~x~~ `c` [link](https://example.com) ![img](../assets/images/a.png)',
+      "**bold** *em* ~~x~~ `c` [link](https://example.com) ![img](../assets/images/a.png)",
     );
     const holder = document.createElement("div");
     holder.append(fragment);

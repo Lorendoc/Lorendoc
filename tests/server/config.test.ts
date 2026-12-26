@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -100,7 +101,7 @@ describe("loadConfig", () => {
   });
 
   it("resolves export root under DATA_DIR by default", () => {
-    expect(resolveExportRoot("data", undefined)).toBe("data/exports");
+    expect(resolveExportRoot("data", undefined)).toBe(join("data", "exports"));
     expect(resolveExportRoot("data", "/custom/exports")).toBe(
       "/custom/exports",
     );

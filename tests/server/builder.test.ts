@@ -1,3 +1,4 @@
+import { linkOutsideAsset } from "./linkOutsideAsset.js";
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion */
 /* eslint-disable @typescript-eslint/no-unnecessary-type-parameters */
 import { createServer } from "node:http";
@@ -6,8 +7,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
-  writeFileSync,
   mkdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,7 +78,7 @@ async function seedNestedProject(
     url: `/api/v1/projects/${project.slug}/documents/${intro.id}`,
     payload: {
       content:
-        "# Introduction\n\nWelcome to SpreadWing.\n\n![Dashboard](../assets/images/dashboard.png)\n",
+        "# Introduction\n\n:::info[Welcome]\nWelcome to SpreadWing.\n\n![Dashboard](../assets/images/dashboard.png)\n:::\n",
       baseRevision: intro.revision,
     },
   });
@@ -130,7 +129,7 @@ async function seedNestedProject(
     url: `/api/v1/projects/${project.slug}/documents/${docker.id}`,
     payload: {
       content:
-        "# Docker\n\n## Requirements\n\nDocker Engine\n\n```ts\nconst x = 1;\n```\n\n[Back](introduction.md)\n",
+        '# Docker\n\n## Requirements\n\nDocker Engine\n\n```ts title="demo.ts" start=10 highlight="1" wrap\nconst x = 1;\n```\n\n[Back](introduction.md)\n\n:::::accordion[More]{open}\n::::cards\n:::card[Intro]{href="./introduction.md" icon="book"}\nStart here\n:::\n::::\n:::::\n\n::::tabs\n:::tab[Guide]\n[Read](introduction.md)\n:::\n::::\n\n:::code-tabs\n~~~js tab="Script"\nexample()\n~~~\n:::\n',
       baseRevision: docker.revision,
     },
   });
@@ -191,6 +190,16 @@ describe("static builder", () => {
       ),
     ).toBe(true);
     expect(existsSync(join(buildRoot, "static/viewer.css"))).toBe(true);
+    expect(
+      readFileSync(join(buildRoot, "static/viewer.css"), "utf8"),
+    ).toContain(".ld-callout-info");
+    const introHtml = readFileSync(
+      join(buildRoot, "introduction/index.html"),
+      "utf8",
+    );
+    expect(introHtml).toContain("ld-callout ld-callout-info");
+    expect(introHtml).toContain("../assets/images/dashboard.png");
+    expect(introHtml).not.toContain(":::info");
     expect(existsSync(join(buildRoot, "static/viewer.js"))).toBe(true);
     expect(existsSync(join(buildRoot, "static/search.json"))).toBe(true);
     expect(existsSync(join(buildRoot, "assets/images/dashboard.png"))).toBe(
@@ -205,6 +214,18 @@ describe("static builder", () => {
     );
     expect(deepHtml).toContain("<!DOCTYPE html>");
     expect(deepHtml).toContain("Docker | SpreadWing Documentation");
+    expect(deepHtml).toContain('ld-code-title">demo.ts</p>');
+    expect(deepHtml).toContain('ld-code-highlight" data-line="10"');
+    expect(deepHtml).toContain("ld-code-wrap");
+    expect(deepHtml).toContain('<details class="ld-accordion" open>');
+    expect(deepHtml).toContain("ld-cards-2");
+    expect(deepHtml).toContain('class="ld-tab-label">Guide</div>');
+    expect(deepHtml).toContain('href="../../../introduction/">Read</a>');
+    expect(deepHtml).toContain('class="ld-tab-label">Script</div>');
+    expect(deepHtml).toContain('<a href="../../../introduction/">Intro</a>');
+    expect(
+      readFileSync(join(buildRoot, "static/viewer.css"), "utf8"),
+    ).toContain(".ld-icon-book");
     expect(deepHtml).toContain("../../../static/viewer.css");
     expect(deepHtml).toContain("../../../introduction/");
     expect(deepHtml.includes("/api/v1/")).toBe(false);
@@ -359,9 +380,7 @@ describe("static builder", () => {
     await uploadPng(app, project.slug);
 
     const images = join(dataRoot, "projects", project.slug, "assets", "images");
-    const outside = join(dataRoot, "secret.txt");
-    writeFileSync(outside, "secret");
-    symlinkSync(outside, join(images, "linked.png"));
+    linkOutsideAsset(dataRoot, images, "secret");
 
     const result = json<BuildResult>(
       await app.inject({
@@ -565,6 +584,7 @@ describe("builder performance samples", () => {
 
   it.runIf(process.env.LORENDOC_BUILD_PERF === "1")(
     "records larger project timings",
+    { timeout: 180_000 },
     async () => {
       for (const count of [100, 500]) {
         const dataRoot = createDataRoot();

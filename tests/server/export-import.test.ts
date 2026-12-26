@@ -1,13 +1,23 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion */
 /* eslint-disable @typescript-eslint/no-unnecessary-type-parameters */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  mkdirSync,
+} from "node:fs";
+import { buffer as readStream } from "node:stream/consumers";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
 import { ZipFile } from "yazl";
-import { fromBuffer, type Entry as ZipEntry } from "yauzl";
+import { fromBuffer, fromBufferPromise, type Entry as ZipEntry } from "yauzl";
+import { inspectDependencies } from "../../src/service/builder/validation.js";
 
 import { buildApp } from "../../src/service/app.js";
 import type { DocumentPayload, ProjectRecord } from "../../src/web/types.js";
@@ -192,6 +202,203 @@ function createUnsafeZipBuffer(
   return Buffer.concat([...localParts, central, end]);
 }
 
+const extended = [
+  "# Introduction",
+  "",
+  "## Расширения",
+  "",
+  ":::note",
+  "See /api/v1/projects, /view/test/ and react-dom.",
+  ":::",
+  "",
+  '~~~ts title="greeting.ts" start=10 highlight="1" wrap',
+  "const x = 1;",
+  "~~~",
+  "",
+  ":::code-tabs",
+  '~~~js tab="JS"',
+  "one()",
+  "~~~",
+  "",
+  '~~~python tab="Python"',
+  "two()",
+  "~~~",
+  ":::",
+  "",
+  ":::::tabs",
+  "::::tab[Windows]",
+  "~~~powershell",
+  "Invoke-RestMethod http://127.0.0.1:3000/api/v1/projects",
+  "~~~",
+  "::::",
+  "",
+  "::::tab[Linux]",
+  ":::tip[Скрытый блок]",
+  "## Local",
+  "Текст  ",
+  ":::",
+  "::::",
+  ":::::",
+  "",
+  "::::cards{columns=2}",
+  ':::card[Intro]{href="./introduction.md" icon="book"}',
+  "Read",
+  ":::",
+  "::::",
+  "",
+  ":::accordion[Details]{open}",
+  "Body",
+  ":::",
+  "",
+  '~~~mermaid title="Путь"',
+  "flowchart LR",
+  "A-->B",
+  "~~~",
+  "",
+  "~~~markdown",
+  ":::danger",
+  "Literal",
+  ":::",
+  "~~~",
+  "",
+].join("\r\n");
+
+describe("extended Markdown portability", () => {
+  it("distinguishes actual runtime dependencies from documentation examples", () => {
+    expect(
+      inspectDependencies(
+        '<code>href="/view/test" /api/v1/ react-dom data-reactroot</code><a href="https://example.org/api/v1/">Docs</a>',
+      ),
+    ).toEqual({ server: false, react: false });
+    expect(
+      inspectDependencies(
+        '<img src="&#47;api/v1/image"><script src="../static/react-dom.js"></script>',
+      ),
+    ).toEqual({ server: true, react: true });
+    expect(inspectDependencies('<a href="/view/test/">Viewer</a>').server).toBe(
+      true,
+    );
+  });
+  it("packs the same readable panels, metadata and local assets into both website exports", async () => {
+    const root = createDataRoot();
+    const app = openApp(root);
+    const { slug } = await seedProject(app);
+    const project = join(root, "projects", slug);
+    const source = join(project, "content", "introduction.md");
+    writeFileSync(source, extended);
+    const api = "/api/v1/projects/" + slug;
+    const imagePath = "assets/images/brand.png";
+    writeFileSync(
+      join(project, imagePath),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    const appearance = {
+      title: "Public & Docs",
+      description: 'Docs "overview"',
+      baseUrl: "https://example.com/manual",
+      theme: "light",
+      accent: "#226699",
+      width: "wide",
+      navigation: false,
+      outline: false,
+      logo: "brand.png",
+      favicon: "brand.png",
+      footer: "Documentation team",
+      headerLinks: [{ label: "Support", url: "https://example.com/support" }],
+      footerLinks: [{ label: "Terms", url: "https://example.com/terms" }],
+    };
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: api + "/appearance",
+          payload: appearance,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await app.inject(api + "/viewer")).json()).toMatchObject({
+      project: { appearance, logoHref: api + "/assets/brand.png/file" },
+    });
+    const build = await app.inject({ method: "POST", url: api + "/build" });
+    expect(build.json()).toMatchObject({ status: "success" });
+    const built = join(root, "builds", slug);
+    const html = readFileSync(join(built, "introduction/index.html"), "utf8");
+    for (const text of [
+      "ld-callout-note",
+      "ld-callout-tip",
+      "ld-code-wrap",
+      'ld-code-highlight" data-line="10"',
+      "greeting.ts",
+      "ld-cards-2",
+      "ld-icon-book",
+      '<details class="ld-accordion" open>',
+      "ld-mermaid",
+      "flowchart LR",
+      ":::danger",
+      "../static/viewer.js",
+      "../static/viewer.css",
+      'rel="icon" href="../assets/images/brand.png"',
+      'src="../assets/images/brand.png"',
+      "Public &amp; Docs",
+      "Docs &quot;overview&quot;",
+      'href="https://example.com/manual/introduction/"',
+      'data-theme="light"',
+      'data-width="wide"',
+      'data-hide-navigation="true"',
+      "Documentation team",
+      "https://example.com/support",
+      "https://example.com/terms",
+    ])
+      expect(html).toContain(text);
+    expect(html.match(/class="ld-tab-panel"/gu)).toHaveLength(4);
+    for (const label of ["JS", "Python", "Windows", "Linux"])
+      expect(html).toContain('class="ld-tab-label">' + label + "</div>");
+    expect(html).not.toContain('class="ld-tab-panel" hidden');
+    expect(inspectDependencies(html)).toEqual({ server: false, react: false });
+    const search = readFileSync(join(built, "static/search.json"), "utf8");
+    expect(search).toContain("Расширения");
+    expect(search).not.toContain("Local");
+    const folder = await app.inject({
+      method: "POST",
+      url: api + "/export/website/folder",
+      payload: { replace: false },
+    });
+    expect(folder.statusCode).toBe(200);
+    const response = await app.inject({
+      method: "GET",
+      url: api + "/export/website/zip",
+    });
+    const zip = await fromBufferPromise(bufferFromZipResponse(response));
+    const files: string[] = [];
+    for await (const entry of zip.eachEntry()) {
+      const file = entry.fileName;
+      files.push(file);
+      const expected = readFileSync(join(built, file));
+      expect(
+        readFileSync(join(root, "exports", slug, file)).equals(expected),
+      ).toBe(true);
+      expect(
+        (await readStream(await zip.openReadStreamPromise(entry))).equals(
+          expected,
+        ),
+      ).toBe(true);
+    }
+    expect(files.sort()).toEqual([
+      imagePath,
+      "index.html",
+      "introduction/index.html",
+      "static/mermaid.min.js",
+      "static/search.json",
+      "static/viewer.css",
+      "static/viewer.js",
+    ]);
+    expect(readFileSync(source, "utf8")).toBe(extended);
+  });
+});
+
 describe("build metadata and freshness", () => {
   it("persists successful metadata and marks outdated after edits", async () => {
     const dataRoot = createDataRoot();
@@ -220,6 +427,24 @@ describe("build metadata and freshness", () => {
     expect(status.freshness).toBe("up_to_date");
     expect(status.lastSuccessfulBuild?.pageCount).toBe(1);
     expect(status.lastSuccessfulBuild?.sourceHash.length).toBeGreaterThan(0);
+
+    const url = `/api/v1/projects/${project.slug}`;
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: url + "/appearance",
+          payload: { theme: "dark" },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await app.inject(url + "/build")).json()).toMatchObject({
+      freshness: "outdated",
+    });
+    await app.inject({ method: "PUT", url: url + "/appearance", payload: {} });
+    expect((await app.inject(url + "/build")).json()).toMatchObject({
+      freshness: "up_to_date",
+    });
 
     const nav = json<{ navigation: { items: Array<{ id: string }> } }>(
       await app.inject({
@@ -415,9 +640,32 @@ describe("website and project export", () => {
 });
 
 describe("project import", () => {
-  it("imports a previously exported project under a new slug", async () => {
-    const app = openApp();
+  it("imports extended Markdown and binary assets byte for byte under a new slug", async () => {
+    const root = createDataRoot();
+    const app = openApp(root);
     const project = await seedProject(app);
+    const original = join(root, "projects", project.slug);
+    writeFileSync(join(original, "content/introduction.md"), extended);
+    const image = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    mkdirSync(join(original, "assets/images"), { recursive: true });
+    writeFileSync(join(original, "assets/images/dot.png"), image);
+    const appearance = {
+      title: "Portable docs",
+      logo: "dot.png",
+      theme: "dark",
+    };
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: `/api/v1/projects/${project.slug}/appearance`,
+          payload: appearance,
+        })
+      ).statusCode,
+    ).toBe(200);
     const exported = await app.inject({
       method: "GET",
       url: `/api/v1/projects/${project.slug}/export/project`,
@@ -463,6 +711,19 @@ describe("project import", () => {
     );
     expect(imported.slug).toBe("spreadwing-copy");
     expect(imported.title).toBe("SpreadWing Copy");
+    expect(imported.appearance).toEqual(appearance);
+    const copy = join(root, "projects", imported.slug);
+    expect(readFileSync(join(copy, "content/introduction.md"))).toEqual(
+      Buffer.from(extended),
+    );
+    expect(readFileSync(join(copy, "assets/images/dot.png"))).toEqual(image);
+    await vi.waitFor(() => {
+      expect(
+        readdirSync(join(root, "temp")).filter((name) =>
+          name.startsWith("project-export-"),
+        ),
+      ).toEqual([]);
+    });
 
     const nav = json<{ navigation: { items: Array<{ title: string }> } }>(
       await app.inject({

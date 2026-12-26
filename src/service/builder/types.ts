@@ -1,4 +1,5 @@
 import type { Diagnostic } from "../markdown/types.js";
+import type { Appearance } from "../projects/appearance.js";
 
 export type BuildStatus =
   "not_built" | "building" | "completed" | "completed_with_warnings" | "failed";
@@ -106,6 +107,7 @@ export interface BuildSnapshotAsset {
 }
 
 export interface BuildSnapshot {
+  appearance?: Appearance;
   projectSlug: string;
   projectTitle: string;
   pages: BuildSnapshotPage[];

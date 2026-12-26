@@ -1,3 +1,4 @@
+import type { Appearance } from "../../service/projects/appearance";
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface Heading {
@@ -12,6 +13,9 @@ export interface ViewerLink {
 }
 
 export interface ViewerProject {
+  appearance?: Appearance;
+  logoHref?: string;
+  faviconHref?: string;
   title: string;
   slug: string;
 }

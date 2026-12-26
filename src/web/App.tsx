@@ -44,6 +44,7 @@ import {
   type BuildResultPayload,
   type ImportValidatePayload,
 } from "./client/api";
+import {revealContainers} from "./content/extensions/initialize";
 import {
   BuildExportPanel,
   type BuildExportPhase,
@@ -999,6 +1000,7 @@ export function App() {
     }
     const element = root.querySelector(`#${CSS.escape(fragment)}`);
     if (element instanceof HTMLElement) {
+      revealContainers(element);
       element.scrollIntoView({ block: "start", behavior: "smooth" });
     }
   }
@@ -2722,6 +2724,26 @@ export function App() {
                     onClick={() => editorRef.current?.insertCodeBlock()}
                   >
                     ```
+                  </button>
+                  <button
+                    type="button"
+                    title="Insert callout"
+                    aria-label="Insert callout"
+                    aria-haspopup="menu"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={(event) => editorRef.current?.openCalloutMenu(event.currentTarget)}
+                  >
+                    ⓘ
+                  </button>
+                  <button
+                    type="button"
+                    title="Insert tabs, cards, accordion or Mermaid diagram"
+                    aria-label="Insert tabs, cards, accordion or Mermaid diagram"
+                    aria-haspopup="menu"
+                    onMouseDown={preserveToolbarSelection}
+                    onClick={(event) => editorRef.current?.openContainerMenu(event.currentTarget)}
+                  >
+                    ▤
                   </button>
                   <button
                     type="button"

@@ -44,7 +44,7 @@ async function loadRenderer(): Promise<RenderFn> {
     join(process.cwd(), "dist/viewer-renderer/renderStaticDocument.js"),
     join(
       fileURLToPath(new URL(".", import.meta.url)),
-      "../viewer-renderer/renderStaticDocument.js",
+      "../../viewer-renderer/renderStaticDocument.js",
     ),
   ];
 

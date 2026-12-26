@@ -15,6 +15,7 @@ import type {
   NavigationSnapshot,
 } from "../navigation/types.js";
 import type { ProjectRecord, ProjectSummary } from "./types.js";
+import { parseAppearance } from "./appearance.js";
 import { isValidProjectSlug } from "../storage/ids.js";
 import {
   AppError,
@@ -262,7 +263,41 @@ export class ProjectStore {
       slug,
       createdAt: typeof raw.createdAt === "string" ? raw.createdAt : nowIso(),
       updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : nowIso(),
+      ...(raw.appearance === undefined
+        ? {}
+        : { appearance: parseAppearance(raw.appearance) }),
     };
+  }
+
+  async updateAppearance(
+    projectSlug: string,
+    input: unknown,
+  ): Promise<ProjectRecord> {
+    const slug = normalizeProjectSlug(projectSlug);
+    const appearance = parseAppearance(input);
+    return withProjectLock(slug, async () => {
+      const project = await this.readProject(slug);
+      for (const name of [appearance.logo, appearance.favicon]) {
+        if (!name) continue;
+        const path = await this.resolveProjectPath(
+          slug,
+          joinProjectRelativePath("assets", "images", name),
+        );
+        if (!(await pathExists(path))) {
+          throw new AppError(
+            400,
+            "INVALID_APPEARANCE",
+            "Brand image not found",
+          );
+        }
+        await assertNotSymlink(path);
+      }
+      if (Object.keys(appearance).length) project.appearance = appearance;
+      else delete project.appearance;
+      project.updatedAt = nowIso();
+      await this.writeProjectRecord(project);
+      return project;
+    });
   }
 
   async updateProjectTitle(

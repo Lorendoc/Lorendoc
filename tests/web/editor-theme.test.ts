@@ -120,8 +120,10 @@ describe("editor theme preference", () => {
     expect(loadEditorThemePreference()).toBe("system");
   });
 
-  it("toggles between light and dark", () => {
+  it("preserves the legacy two-theme toggle for existing callers", () => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- compatibility test
     expect(toggleEditorTheme("dark")).toBe("light");
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- compatibility test
     expect(toggleEditorTheme("light")).toBe("dark");
   });
 

@@ -1,5 +1,7 @@
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import {fenceAt} from "../visual/extensions/blocks";
+import {codePanelAction} from "../visual/extensions/groups";
 
 export const TITLE_MARKER = "%% title";
 export const DESCRIPTION_OPEN = "%% description";
@@ -43,6 +45,11 @@ export function findFenceAround(
   pos: number,
 ): { from: number; to: number; fromLine: number; toLine: number } | null {
   const startLine = doc.lineAt(Math.max(0, Math.min(pos, doc.length))).number;
+  const parsed=fenceAt(doc,pos);
+  if(parsed?.closing){
+    const end=doc.lineAt(parsed.closing.from);
+    return {from:doc.line(startLine).from,to:end.to,fromLine:startLine,toLine:end.number};
+  }
   let openLine = -1;
   for (let n = startLine; n >= 1; n -= 1) {
     const text = doc.line(n).text;
@@ -128,7 +135,7 @@ export function resolveCodeCaptionRegion(
       }
       // Stop if we hit another structural marker
       const t = lineText(doc, n);
-      if (t === DESCRIPTION_CLOSE || t === DESCRIPTION_OPEN || isFenceClose(t)) {
+      if (t === DESCRIPTION_CLOSE || t === DESCRIPTION_OPEN || isFenceClose(t)||t.startsWith(":::")) {
         break;
       }
     }
@@ -148,6 +155,7 @@ export function resolveCodeCaptionRegion(
       descriptionMarkerLine = next;
       let close = -1;
       for (let n = next + 1; n <= doc.lines; n += 1) {
+        if(isFenceOpen(lineText(doc,n))||lineText(doc,n).startsWith(":::"))break;
         if (lineText(doc, n) === DESCRIPTION_CLOSE) {
           close = n;
           break;
@@ -272,6 +280,7 @@ export function removeDescription(view: EditorView, fenceFrom: number): void {
 }
 
 export function duplicateCodeBlock(view: EditorView, fenceFrom: number): void {
+  if (codePanelAction(view, fenceFrom, "duplicate")) return;
   const region = resolveCodeCaptionRegion(view.state.doc, fenceFrom);
   if (region === null) {
     return;
@@ -284,6 +293,7 @@ export function duplicateCodeBlock(view: EditorView, fenceFrom: number): void {
 }
 
 export function deleteCodeBlock(view: EditorView, fenceFrom: number): void {
+  if (codePanelAction(view, fenceFrom, "delete")) return;
   const region = resolveCodeCaptionRegion(view.state.doc, fenceFrom);
   if (region === null) {
     return;

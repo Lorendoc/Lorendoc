@@ -1,4 +1,7 @@
+import type { Appearance } from "../service/projects/appearance.js";
+
 export interface ProjectRecord {
+  appearance?: Appearance;
   title: string;
   slug: string;
   createdAt: string;

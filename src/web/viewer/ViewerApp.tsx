@@ -20,6 +20,10 @@ import type {
 } from "./types";
 import { ViewerDocument } from "./ViewerDocument";
 import "./viewer.css";
+import {
+  initializeExtensions,
+  revealContainers,
+} from "../content/extensions/initialize";
 
 export function ViewerApp() {
   const articleRef = useRef<HTMLElement | null>(null);
@@ -28,9 +32,7 @@ export function ViewerApp() {
   const [response, setResponse] = useState<ViewerResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [theme, setTheme] = useState<ViewerThemePreference>(() =>
-    loadThemePreference(),
-  );
+  const [themeOverride, setThemeOverride] = useState<ViewerThemePreference>();
   const [systemDark, setSystemDark] = useState(() => systemPrefersDark());
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
@@ -45,7 +47,13 @@ export function ViewerApp() {
   const loadTokenRef = useRef(0);
 
   const route = useMemo(() => parseViewerRoute(routePath), [routePath]);
+  const theme =
+    themeOverride ?? loadThemePreference(response?.project.appearance?.theme);
   const resolvedTheme = resolveTheme(theme, systemDark);
+  function setTheme(value: ViewerThemePreference) {
+    saveThemePreference(value);
+    setThemeOverride(value);
+  }
 
   const searchResults = useMemo(
     () => filterSearchIndex(searchIndex, searchQuery),
@@ -75,8 +83,20 @@ export function ViewerApp() {
   }, []);
 
   useEffect(() => {
-    saveThemePreference(theme);
-  }, [theme]);
+    if (!response) return;
+    const oldTitle = document.title;
+    document.title = response.project.title;
+    const icon = document.createElement("link");
+    if (response.project.faviconHref) {
+      icon.rel = "icon";
+      icon.href = response.project.faviconHref;
+      document.head.append(icon);
+    }
+    return () => {
+      document.title = oldTitle;
+      icon.remove();
+    };
+  }, [response]);
 
   const navigate = useCallback(
     (href: string, historyMode: "push" | "replace" = "push") => {
@@ -375,8 +395,10 @@ export function ViewerApp() {
       }
     }
 
+    const disposeExtensions = initializeExtensions(article);
     article.addEventListener("click", handleClick);
     return () => {
+      disposeExtensions();
       article.removeEventListener("click", handleClick);
     };
   }, [handleOutlineNavigate, navigate, response]);
@@ -541,6 +563,7 @@ function scrollToHeading(
   if (element === null) {
     return;
   }
+  revealContainers(element);
 
   if (scrollRoot === null) {
     element.scrollIntoView({

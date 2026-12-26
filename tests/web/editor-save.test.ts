@@ -84,6 +84,20 @@ function shortcut() {
   );
 }
 
+it("saves a visual callout title without changing surrounding line endings", async () => {
+  const source = "Before\r\n\r\n:::info\r\nBody\r\n:::\n\nAfter";
+  const { save } = await mount(source);
+  await run(() => {
+    const input = find('[aria-label="Callout title"]') as HTMLInputElement;
+    input.value = "Новости";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await run(shortcut);
+  expect(save).toHaveBeenCalledWith(
+    "docs", "intro", source.replace(":::info",":::info[Новости]"), "r1",
+  );
+});
+
 it("allows opening the paragraph selector and changing a heading back", async () => {
   const { view } = await mount();
   const select = find('[aria-label="Paragraph style"]') as HTMLSelectElement;

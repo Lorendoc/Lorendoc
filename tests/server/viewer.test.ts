@@ -62,7 +62,8 @@ async function seedProject(
     method: "PUT",
     url: `/api/v1/projects/${project.slug}/documents/${intro.id}`,
     payload: {
-      content: "# Introduction\n\nWelcome.\n",
+      content:
+        "# Introduction\n\n:::warning[Read first]\nWelcome. [Setup](getting-started.md)\n:::\n",
       baseRevision: intro.revision,
     },
   });
@@ -142,6 +143,9 @@ describe("viewer API", () => {
     expect(body.page.title).toBe("Introduction");
     expect(body.page.href).toBe("/view/spreadwing/introduction");
     expect(body.article.html).toContain("<h1");
+    expect(body.article.html).toContain("ld-callout ld-callout-warning");
+    expect(body.article.html).toContain("/view/spreadwing/getting-started");
+    expect(body.article.html).not.toContain(":::warning");
     expect(body.previous).toBeNull();
     expect(body.next?.title).toBe("Getting Started");
   });

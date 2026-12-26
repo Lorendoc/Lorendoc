@@ -1,4 +1,9 @@
 import "./viewer.css";
+import { setDiagramBundle } from "../content/extensions/mermaid";
+import {
+  initializeExtensions,
+  revealContainers,
+} from "../content/extensions/initialize";
 import { pickActiveHeadingId, prefersReducedMotion } from "./scrollspy";
 import {
   filterSearchEntries,
@@ -37,6 +42,7 @@ function boot(): void {
   const pageDepth = Number(root.dataset.pageDepth ?? "0");
   const main = document.querySelector(".viewer-main");
   const article = document.querySelector("#viewer-article");
+  if (article instanceof HTMLElement) initializeExtensions(article);
 
   initTheme(root);
   initNavigation(root);
@@ -52,7 +58,10 @@ function boot(): void {
 }
 
 function initTheme(root: HTMLElement): void {
-  let preference = loadThemePreference();
+  const fallback = root.dataset.defaultTheme;
+  let preference = loadThemePreference(
+    fallback === "light" || fallback === "dark" ? fallback : "system",
+  );
   let systemDark = systemPrefersDark();
   applyTheme(root, preference, systemDark);
 
@@ -124,7 +133,9 @@ function applyTheme(
   systemDark: boolean,
 ): void {
   const resolved = resolveTheme(preference, systemDark);
-  root.querySelector(".viewer-theme-button")?.setAttribute("data-resolved-theme", resolved);
+  root
+    .querySelector(".viewer-theme-button")
+    ?.setAttribute("data-resolved-theme", resolved);
   root.setAttribute("data-theme", resolved);
   document.documentElement.setAttribute("data-theme", resolved);
 
@@ -533,6 +544,7 @@ function scrollToHeading(
   if (element === null) {
     return;
   }
+  revealContainers(element);
 
   if (scrollRoot === null) {
     element.scrollIntoView({
@@ -551,6 +563,9 @@ function scrollToHeading(
   });
 }
 
+if (document.currentScript instanceof HTMLScriptElement) {
+  setDiagramBundle(new URL("mermaid.min.js", document.currentScript.src).href);
+}
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", boot);
 } else {

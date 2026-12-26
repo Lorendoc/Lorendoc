@@ -1,4 +1,8 @@
 import { syntaxTree } from "@codemirror/language";
+import { blockSource, editBlockSource, fenceAt } from "../visual/extensions/blocks";
+import {highlightedLines} from "../../../shared/markdown/extensions/index.js";
+import { atomicBlocks, blockKeys, decorateBlocks } from "../visual/extensions/presentation";
+import {panelSelection,selectPanel} from "../visual/extensions/groups";
 import {
   StateField,
   type EditorState,
@@ -136,8 +140,18 @@ class DoneEditingCodeWidget extends WidgetType {
     });
     button.addEventListener("click", (event) => {
       event.preventDefault();
+      const from = view.state.field(codeSourceField);
+      const fence = from === null ? undefined : fenceAt(view.state.doc, from);
+      // Move the caret outside the lines the diagram is about to replace.
+      const after = fence?.diagram && fence.closing
+        ? Math.min(view.state.doc.length, fence.closing.to + 1)
+        : undefined;
       view.dispatch({
-        effects: requestCodeSourceEffect.of(null),
+        effects: [
+          requestCodeSourceEffect.of(null),
+          ...(after !== undefined && fence ? [EditorView.scrollIntoView(fence.opening.from, {y:"center"})] : []),
+        ],
+        ...(after === undefined ? {} : {selection:{anchor:after}}),
       });
     });
     return button;
@@ -154,6 +168,7 @@ export function buildDecorations(
   options: LivePreviewOptions,
 ): DecorationSet {
   const deco: Range<DecorationType>[] = [];
+  const rawLines = decorateBlocks(state, deco);
   const doc = state.doc;
   const tableSourceFrom = state.field(tableSourceField, false) ?? null;
   const codeSourceFrom = state.field(codeSourceField, false) ?? null;
@@ -174,7 +189,7 @@ export function buildDecorations(
   });
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
-    if (codeLines.has(lineNumber)) continue;
+    if (codeLines.has(lineNumber) || rawLines.has(lineNumber)) continue;
     const line = doc.line(lineNumber);
     const trimmed = line.text.trim();
     if (
@@ -299,6 +314,9 @@ export function buildDecorations(
   tree.iterate({
     enter: (node) => {
       const name = node.name;
+      if (name !== "Document" && rawLines.has(doc.lineAt(node.from).number) &&
+          rawLines.has(doc.lineAt(node.to).number) &&
+          (doc.lineAt(node.from).number === doc.lineAt(node.to).number || name === "FencedCode")) return false;
       if (name !== "Document" && tableLines.size && tableLines.has(doc.lineAt(node.from).number)) {
         return false;
       }
@@ -380,6 +398,8 @@ export function buildDecorations(
           break;
         }
         case "FencedCode": {
+          const fence=fenceAt(doc,node.from);
+          const highlighted=fence?highlightedLines(fence):undefined;
           const region = resolveCodeCaptionRegion(doc, node.from);
           if (region !== null) {
             if (
@@ -421,6 +441,20 @@ export function buildDecorations(
             );
             return false;
           }
+          if (fence?.diagram) {
+            deco.push(
+              Decoration.replace({
+                block: true,
+                widget: new CodeLanguageWidget(
+                  "mermaid", node.from, fence.opening.to, node.from, node.to,
+                  region !== null && hasTitle(region),
+                  region !== null && hasDescription(region),
+                  fence.title, fence.node.value,
+                ),
+              }).range(node.from, node.to),
+            );
+            return false;
+          }
           const fenceLines: number[] = [];
           let pos = node.from;
           while (pos <= node.to && pos <= doc.length) {
@@ -436,7 +470,7 @@ export function buildDecorations(
             lastLineNumber === undefined
               ? ""
               : doc.line(lastLineNumber).text;
-          const closingFenceCollapsed = /^(?:```+|~~~+)\s*$/u.test(lastLineText);
+          const closingFenceCollapsed = fence ? !!fence.closing : /^(?:```+|~~~+)\s*$/u.test(lastLineText);
           const visualLastIndex = closingFenceCollapsed
             ? fenceLines.length - 2
             : fenceLines.length - 1;
@@ -449,8 +483,8 @@ export function buildDecorations(
             const isFirst = index === 0;
             if (isFirst) {
               const info = /^(?:```+|~~~+)(\S*)/u.exec(line.text);
-              const language = info?.[1] ?? "";
-              if (/^(?:```+|~~~+)/u.test(line.text)) {
+              const language = fence?.node.lang ?? info?.[1] ?? "";
+              if (/^\s*(?:```+|~~~+)/u.test(line.text)) {
                 deco.push(
                   Decoration.replace({
                     block: true,
@@ -462,6 +496,7 @@ export function buildDecorations(
                       node.to,
                       region !== null && hasTitle(region),
                       region !== null && hasDescription(region),
+                      fence?.title,
                     ),
                   }).range(line.from, line.to),
                 );
@@ -472,6 +507,16 @@ export function buildDecorations(
               conceal(deco, line.from, line.to);
               deco.push(collapsedLine.range(line.from));
               continue;
+            }
+            if(fence){
+              const attributes:Record<string,string>={};
+              if(fence.lineNumbers){
+                attributes["data-line"]=String(fence.start+index-1);
+                attributes.style="--ld-digits:"+String(String(fence.start+fence.lines-1).length);
+              }
+              const classes=[fence.wrap?"ld-code-wrap":"cm-md-no-wrap"];
+              if(highlighted?.has(index))classes.push("ld-code-highlight");
+              deco.push(Decoration.line({class:classes.join(" "),attributes}).range(line.from));
             }
             if (index === visualLastIndex) {
               deco.push(codeLastLine.range(line.from));
@@ -492,6 +537,7 @@ export function buildDecorations(
 }
 
 export function createLivePreview(options: LivePreviewOptions) {
+  const diagramRanges = new WeakMap<DecorationSet,DecorationSet>();
   const decorationsField = StateField.define<DecorationSet>({
     create(state) {
       return buildDecorations(state, options);
@@ -500,6 +546,8 @@ export function createLivePreview(options: LivePreviewOptions) {
       const sourceChanged = transaction.effects.some(
         (effect) =>
           effect.is(requestTableSourceEffect) ||
+          effect.is(editBlockSource) ||
+          effect.is(selectPanel) ||
           effect.is(requestCodeSourceEffect),
       );
       if (transaction.docChanged || sourceChanged) {
@@ -507,8 +555,24 @@ export function createLivePreview(options: LivePreviewOptions) {
       }
       return deco;
     },
-    provide: (field) => EditorView.decorations.from(field),
+    provide: (field) => [
+      EditorView.decorations.from(field),
+      EditorView.atomicRanges.of(view => {
+        const all = view.state.field(field);
+        const cached = diagramRanges.get(all);
+        if (cached) return cached;
+        const atoms: Range<DecorationType>[] = [];
+        all.between(0, view.state.doc.length, (from, _to, value) => {
+          const {widget} = value.spec as {widget?: WidgetType};
+          if (widget instanceof CodeLanguageWidget && widget.diagramSource !== undefined)
+            atoms.push(Decoration.replace({}).range(from, widget.blockTo));
+        });
+        const ranges = Decoration.set(atoms, true);
+        diagramRanges.set(all, ranges);
+        return ranges;
+      }),
+    ],
   });
 
-  return [tableSourceField, codeSourceField, decorationsField];
+  return [tableSourceField, codeSourceField, blockSource, panelSelection, decorationsField, atomicBlocks, blockKeys];
 }

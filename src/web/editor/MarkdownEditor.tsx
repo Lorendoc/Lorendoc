@@ -10,6 +10,7 @@ import { search, searchKeymap } from "@codemirror/search";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import {
+  Annotation,
   Compartment,
   EditorSelection,
   EditorState,
@@ -32,7 +33,6 @@ import {
   applyBlockPrefix,
   detectActiveFormats,
   type FormatActiveState,
-  getMarkdown,
   insertCodeBlock,
   insertHorizontalRule,
   insertTable,
@@ -51,6 +51,34 @@ import {
 } from "./presentation";
 
 import "./livePreview/styles.css";
+import { calloutMenu } from "./visual/extensions/callouts";
+import { containerMenu } from "./visual/extensions/containerHeader";
+
+const loadedSource = Annotation.define<string>();
+
+// CodeMirror offsets count a CRLF as one character. Apply edits to the
+// original lines so changing one title never normalizes unrelated endings.
+function updatedSource(previous: string, update: ViewUpdate): string {
+  const loaded = update.transactions[0]?.annotation(loadedSource);
+  if (loaded !== undefined) return loaded;
+  if (!previous.includes("\r")) return update.state.doc.toString();
+  const starts = [0];
+  for (const match of previous.matchAll(/\r\n?|\n/gu)) {
+    starts.push(match.index + match[0].length);
+  }
+  const offset = (pos: number) => {
+    const line = update.startState.doc.lineAt(pos);
+    return (starts[line.number - 1] ?? line.from) + pos - line.from;
+  };
+  const separator = /\r\n?|\n/u.exec(previous)?.[0] ?? "\n";
+  let result = "";
+  let cursor = 0;
+  update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
+    result += previous.slice(cursor, offset(from)) + inserted.sliceString(0, inserted.length, separator);
+    cursor = offset(to);
+  });
+  return result + previous.slice(cursor);
+}
 
 export interface MarkdownEditorHandle {
   insertText(text: string): void;
@@ -67,6 +95,8 @@ export interface MarkdownEditorHandle {
   redo(): void;
   setHeadingLevel(level: number): void;
   insertCodeBlock(language?: string): void;
+  openCalloutMenu(anchor: HTMLElement): void;
+  openContainerMenu(anchor: HTMLElement): void;
   insertHorizontalRule(): void;
   insertTable(rows?: number, cols?: number): void;
   getActiveFormats(): FormatActiveState;
@@ -130,6 +160,7 @@ export const MarkdownEditor = forwardRef<
     resolveImageSrc ?? ((src: string) => src),
   );
   const valueRef = useRef(value);
+  const sourceRef = useRef(value);
   const presentationCompartment = useMemo(() => new Compartment(), []);
 
   onChangeRef.current = onChange;
@@ -192,8 +223,7 @@ export const MarkdownEditor = forwardRef<
       return view.state.sliceDoc(selection.from, selection.to);
     },
     getMarkdown() {
-      const view = editorRef.current;
-      return view === null ? valueRef.current : getMarkdown(view);
+      return sourceRef.current;
     },
     removeEmptyLinks() {
       const view = editorRef.current;
@@ -241,6 +271,14 @@ export const MarkdownEditor = forwardRef<
       if (view !== null) {
         setHeadingLevel(view, level);
       }
+    },
+    openCalloutMenu(anchor) {
+      const view = editorRef.current;
+      if (view) calloutMenu(view, anchor);
+    },
+    openContainerMenu(anchor) {
+      const view = editorRef.current;
+      if (view) containerMenu(view,anchor);
     },
     insertCodeBlock(language) {
       const view = editorRef.current;
@@ -290,7 +328,8 @@ export const MarkdownEditor = forwardRef<
               editedLinkRef.current = null;
             }
           }
-          onChangeRef.current(update.state.doc.toString());
+          sourceRef.current = updatedSource(sourceRef.current, update);
+          onChangeRef.current(sourceRef.current);
         }
 
         if (update.selectionSet || update.docChanged) {
@@ -420,14 +459,18 @@ export const MarkdownEditor = forwardRef<
     if (view === null) {
       return;
     }
-    const currentValue = view.state.doc.toString();
-    if (currentValue === value) {
+    if (sourceRef.current === value) {
+      return;
+    }
+    if (view.state.doc.toString() === value.replace(/\r\n?/gu, "\n")) {
+      sourceRef.current = value;
       return;
     }
     view.dispatch({
-      changes: { from: 0, to: currentValue.length, insert: value },
+      changes: { from: 0, to: view.state.doc.length, insert: value },
+      annotations: loadedSource.of(value),
       selection: EditorSelection.cursor(
-        Math.min(view.state.selection.main.head, value.length),
+        Math.min(view.state.selection.main.head, view.state.toText(value).length),
       ),
     });
   }, [value]);

@@ -1,3 +1,4 @@
+import type { Appearance } from "../projects/appearance.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
@@ -37,6 +38,7 @@ function flattenSnapshotPages(
  * Excludes timestamps, UI preferences, builds, reports, and temp files.
  */
 export function computeSourceFingerprint(input: {
+  appearance?: Appearance | undefined;
   projectTitle: string;
   pages: Page[];
   markdownFiles: Array<{ file: string; content: string | Buffer }>;
@@ -45,6 +47,12 @@ export function computeSourceFingerprint(input: {
   const hash = createHash("sha256");
   hash.update("lorendoc-source-v1\n");
   hash.update(`title:${input.projectTitle}\n`);
+  if (input.appearance && Object.keys(input.appearance).length) {
+    const settings = Object.entries(input.appearance).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    hash.update(`appearance:${JSON.stringify(settings)}\n`);
+  }
   hash.update(`navigation:${JSON.stringify(canonicalPages(input.pages))}\n`);
 
   const markdown = [...input.markdownFiles].sort((a, b) =>
@@ -84,6 +92,7 @@ export async function fingerprintFromSnapshot(
 
   return computeSourceFingerprint({
     projectTitle: snapshot.projectTitle,
+    appearance: snapshot.appearance,
     pages: snapshotPagesToPages(snapshot.pages),
     markdownFiles,
     assets,

@@ -72,6 +72,9 @@ export async function registerEditorRoutes(
     options.dataRoot,
     app.log,
   );
+  app.addHook("onClose", async () => {
+    await projectExport.waitForCleanup();
+  });
   const projectImport = new ProjectImportService(
     projectStore,
     options.dataRoot,
@@ -210,6 +213,11 @@ export async function registerEditorRoutes(
       title: parseString(body?.title),
       ...(body?.slug === undefined ? {} : { slug: parseString(body.slug) }),
     });
+  });
+
+  app.put("/api/v1/projects/:projectSlug/appearance", async (request) => {
+    const { projectSlug } = request.params as { projectSlug: string };
+    return projectStore.updateAppearance(projectSlug, request.body);
   });
 
   app.delete("/api/v1/projects/:projectSlug", async (request, reply) => {

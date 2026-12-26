@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, copyFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,5 +8,12 @@ const targetDir = join(root, "dist/viewer-static");
 const target = join(targetDir, "viewer.css");
 
 await mkdir(targetDir, { recursive: true });
-await copyFile(source, target);
+await copyFile(join(root,"node_modules/mermaid/dist/mermaid.min.js"),join(targetDir,"mermaid.min.js"));
+const extensions = join(root, "src/web/content/extensions/extensions.css");
+await writeFile(
+  target,
+  [await readFile(source, "utf8"), await readFile(extensions, "utf8")].join(
+    "\n",
+  ),
+);
 console.log(`Copied ${source} -> ${target}`);

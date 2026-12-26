@@ -21,10 +21,10 @@ describe("codeBlockOps regions", () => {
   it("resolves fence-only blocks without captions", () => {
     const doc = Text.of(["```js", "console.log(1)", "```"]);
     const region = resolveCodeCaptionRegion(doc, 0);
-    expect(region).not.toBeNull();
-    expect(hasTitle(region!)).toBe(false);
-    expect(hasDescription(region!)).toBe(false);
-    expect(region!.bundleFrom).toBe(0);
+    if (!region) throw Error("Missing code region");
+    expect(hasTitle(region)).toBe(false);
+    expect(hasDescription(region)).toBe(false);
+    expect(region.bundleFrom).toBe(0);
   });
 
   it("binds explicit title and description markers only", () => {
@@ -46,14 +46,14 @@ describe("codeBlockOps regions", () => {
     ]);
     const fenceFrom = doc.toString().indexOf("```rust");
     const region = resolveCodeCaptionRegion(doc, fenceFrom);
-    expect(region).not.toBeNull();
-    expect(hasTitle(region!)).toBe(true);
-    expect(hasDescription(region!)).toBe(true);
-    expect(region!.titleFromLine).toBe(4);
-    expect(region!.descriptionFromLine).toBe(11);
+    if (!region) throw Error("Missing code region");
+    expect(hasTitle(region)).toBe(true);
+    expect(hasDescription(region)).toBe(true);
+    expect(region.titleFromLine).toBe(4);
+    expect(region.descriptionFromLine).toBe(11);
     // Neighbor text is outside the bundle
-    expect(region!.bundleFrom).toBe(doc.line(3).from);
-    expect(doc.sliceString(0, region!.bundleFrom)).toContain("Neighbor");
+    expect(region.bundleFrom).toBe(doc.line(3).from);
+    expect(doc.sliceString(0, region.bundleFrom)).toContain("Neighbor");
   });
 
   it("ignores adjacent paragraphs without markers", () => {
@@ -66,9 +66,13 @@ describe("codeBlockOps regions", () => {
       "",
       "Looks like a description",
     ]);
-    const region = resolveCodeCaptionRegion(doc, doc.toString().indexOf("```ts"));
-    expect(hasTitle(region!)).toBe(false);
-    expect(hasDescription(region!)).toBe(false);
+    const region = resolveCodeCaptionRegion(
+      doc,
+      doc.toString().indexOf("```ts"),
+    );
+    if (!region) throw Error("Missing code region");
+    expect(hasTitle(region)).toBe(false);
+    expect(hasDescription(region)).toBe(false);
   });
 });
 

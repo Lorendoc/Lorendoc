@@ -687,6 +687,68 @@
   margin-left: auto;
 }
 
+.cm-md-visual .cm-line.cm-md-no-wrap { white-space: pre; }
+.cm-md-fence-title {
+  background: transparent;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ld-code-settings {
+  width: min(23rem, 85vw);
+  padding: 1.25rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 12px;
+  color: var(--color-text);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-soft);
+}
+.ld-code-settings::backdrop { background: rgb(0 0 0 / 45%); }
+.ld-code-settings form, .ld-code-settings label {
+  display: grid;
+  gap: .45rem;
+  font-size: .88rem;
+}
+.ld-code-settings form { gap: .9rem; }
+.ld-code-settings h3 { margin: 0; font-size: 1.1rem; }
+.ld-code-settings small { margin-top: -.5rem; color: var(--color-text-muted); }
+.ld-code-settings label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ld-code-settings input[type="checkbox"] { accent-color: var(--color-accent); margin:0; }
+.ld-code-settings input:not([type="checkbox"]), .ld-code-settings button {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  padding: .5rem .7rem;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+.ld-code-settings input:disabled { opacity: .5; }
+.ld-code-settings form > div { display: flex; justify-content: flex-end; gap: .6rem; }
+.ld-code-settings button { cursor: pointer; }
+.ld-code-settings button[type="submit"] { background: var(--color-accent); color: white; }
+.ld-diagram-editor { width: min(46rem, 85vw); max-height: 85vh; }
+.ld-diagram-editor textarea {
+  min-height: 10rem;
+  resize: vertical;
+  padding: .8rem;
+  background: var(--color-surface);
+  color: inherit;
+  border: 1px solid var(--color-border-strong);
+  border-radius: .45rem;
+  font: .9rem/1.6 ui-monospace, monospace;
+}
+.ld-diagram-editor .ld-diagram img { max-height: 32vh; }
+.ld-diagram-editor .ld-diagram-toggle { display: none; }
+
 .cm-md-code-lang {
   display: inline-flex;
   align-items: center;

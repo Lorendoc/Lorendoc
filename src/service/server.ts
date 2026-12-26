@@ -11,7 +11,7 @@ import {
 import { ProjectStore } from "./projects/store.js";
 
 const shutdownTimeoutMs = 10_000;
-const productionWebRoot = fileURLToPath(new URL("./static", import.meta.url));
+const productionWebRoot = fileURLToPath(new URL("../static", import.meta.url));
 
 function writeStartupError(error: unknown): void {
   const errorType = error instanceof Error ? error.name : "UnknownError";

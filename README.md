@@ -4,6 +4,9 @@ Lorendoc is an open-source, self-hosted documentation management platform built
 around Markdown content. Authors can edit in Visual or Source mode on one
 CodeMirror 6 buffer; Markdown remains the only on-disk document format.
 
+See the [Extended Markdown guide](EXTENDED_MARKDOWN.md) for callouts, code
+metadata, tabs, cards, accordions and local Mermaid diagrams.
+
 ## Requirements
 
 - Node.js 24 LTS (the exact development version is in `.node-version`)

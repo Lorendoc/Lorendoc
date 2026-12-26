@@ -1,6 +1,4 @@
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { parseExtensions } from "../../../shared/markdown/extensions/index.js";
 
 import { stripCustomAnchorSuffix } from "./anchors";
 
@@ -53,26 +51,18 @@ function phrasingText(nodes: unknown[]): string {
   return text;
 }
 
-export function extractHeadingsFromMarkdown(source: string): ExtractedHeading[] {
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(source) as {
-    children?: unknown[];
-  };
+export function extractHeadingsFromMarkdown(
+  source: string,
+): ExtractedHeading[] {
+  const { tree } = parseExtensions(source);
   const used = new Set<string>();
   const headings: ExtractedHeading[] = [];
 
-  for (const child of tree.children ?? []) {
-    if (child === null || typeof child !== "object" || !("type" in child)) {
-      continue;
-    }
-    const node = child as {
-      type: string;
-      depth?: number;
-      children?: unknown[];
-    };
+  for (const node of tree.children) {
     if (node.type !== "heading") {
       continue;
     }
-    const rawTitle = phrasingText(node.children ?? []);
+    const rawTitle = phrasingText(node.children);
     const stripped = stripCustomAnchorSuffix(rawTitle);
     const title = stripped.text.trim();
     let id = stripped.customAnchor ?? slugifyHeading(title);
@@ -87,7 +77,7 @@ export function extractHeadingsFromMarkdown(source: string): ExtractedHeading[] 
     headings.push({
       id,
       title,
-      level: node.depth ?? 1,
+      level: node.depth,
     });
   }
 

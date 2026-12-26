@@ -1,5 +1,6 @@
 import { Article } from "./components/Article";
 import { Header } from "./components/Header";
+import type { CSSProperties } from "react";
 import { Navigation } from "./components/Navigation";
 import { Outline } from "./components/Outline";
 import type {
@@ -73,12 +74,27 @@ export function ViewerDocument({
   const outlineHeadings = headings.filter(
     (heading) => heading.level >= 2 && heading.level <= 4,
   );
-  const hasOutline = outlineHeadings.length > 0;
+  const appearance = project.appearance;
+  const hasOutline =
+    appearance?.outline !== false && outlineHeadings.length > 0;
+  const style = appearance?.accent
+    ? ({ "--site-accent": appearance.accent } as CSSProperties)
+    : undefined;
 
   return (
     <div
       className={`viewer${navOpen ? " nav-open" : ""}${outlineOpen ? " outline-open" : ""}${hasOutline ? " has-outline" : ""}`}
-      data-theme={resolvedTheme}
+      data-theme={
+        allowNativeNavigation &&
+        appearance?.theme !== "light" &&
+        appearance?.theme !== "dark"
+          ? "system"
+          : resolvedTheme
+      }
+      data-default-theme={appearance?.theme ?? "system"}
+      data-width={appearance?.width}
+      data-hide-navigation={appearance?.navigation === false || undefined}
+      style={style}
       data-page-depth={String(pageDepth)}
     >
       <a className="viewer-skip-link" href="#viewer-article">
@@ -87,9 +103,13 @@ export function ViewerDocument({
 
       <aside className="viewer-nav-pane">
         <div className="viewer-nav-brand">
-          <span className="viewer-logo" aria-hidden="true">
-            L
-          </span>
+          {project.logoHref ? (
+            <img className="viewer-site-logo" src={project.logoHref} alt="" />
+          ) : (
+            <span className="viewer-logo" aria-hidden="true">
+              L
+            </span>
+          )}
           <span className="viewer-project-title">{project.title}</span>
         </div>
         <Navigation
@@ -104,6 +124,8 @@ export function ViewerDocument({
 
       <div className="viewer-stage">
         <Header
+          brand={appearance?.navigation === false ? project : undefined}
+          links={appearance?.headerLinks}
           theme={theme}
           resolvedTheme={resolvedTheme}
           onThemeChange={onThemeChange}
@@ -153,6 +175,18 @@ export function ViewerDocument({
               >
                 On this page
               </button>
+            ) : null}
+            {appearance?.footer || appearance?.footerLinks?.length ? (
+              <footer className="viewer-site-footer">
+                {appearance.footer ? <p>{appearance.footer}</p> : null}
+                <nav aria-label="Footer links" className="viewer-site-links">
+                  {appearance.footerLinks?.map((link, index) => (
+                    <a key={index} href={link.url}>
+                      {link.label}
+                    </a>
+                  ))}
+                </nav>
+              </footer>
             ) : null}
           </main>
           {hasOutline ? (

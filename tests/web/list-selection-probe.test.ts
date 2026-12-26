@@ -47,8 +47,9 @@ describe("list marker decoration ranges", () => {
       0,
       doc.length,
       (from, to, value) => {
-        const w = value.spec.widget;
-        const name = w ? w.constructor.name : value.spec.class || "hide";
+        const spec = value.spec as { widget?: object; class?: string };
+        const w = spec.widget;
+        const name = w ? w.constructor.name : spec.class || "hide";
         ranges.push({
           from,
           to,

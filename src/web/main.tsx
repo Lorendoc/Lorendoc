@@ -9,6 +9,10 @@ import {
 import { RootApp } from "./RootApp";
 import { isViewerPath } from "./viewer/routes";
 import "./styles.css";
+import bundleUrl from "mermaid/dist/mermaid.min.js?url";
+import { setDiagramBundle } from "./content/extensions/mermaid";
+
+setDiagramBundle(bundleUrl);
 
 const rootElement = document.querySelector("#root");
 

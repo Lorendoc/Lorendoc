@@ -21,6 +21,10 @@ import {
   removeTitle,
 } from "./codeBlockOps";
 import { requestCodeSourceEffect } from "./codeBlockSource";
+import {openCodeSettings,settingsOf,updateCodeSettings} from "../visual/extensions/codeMetadata";
+import {blocks, fenceAt} from "../visual/extensions/blocks";
+import {mountDiagram} from "../../content/extensions/diagrams";
+import {editDiagram} from "../visual/extensions/diagramEditor";
 
 export class BulletWidget extends WidgetType {
   override eq(): boolean {
@@ -497,6 +501,7 @@ export function buildImageWidget(
 }
 
 export class CodeLanguageWidget extends WidgetType {
+  private disposeDiagram?: () => void;
   constructor(
     readonly language: string,
     readonly fenceFrom: number,
@@ -505,6 +510,8 @@ export class CodeLanguageWidget extends WidgetType {
     readonly blockTo: number,
     readonly hasTitle: boolean,
     readonly hasDescription: boolean,
+    readonly metadataTitle?: string,
+    readonly diagramSource?: string,
   ) {
     super();
   }
@@ -517,6 +524,8 @@ export class CodeLanguageWidget extends WidgetType {
       other.blockFrom === this.blockFrom &&
       other.blockTo === this.blockTo &&
       other.hasTitle === this.hasTitle &&
+      other.metadataTitle===this.metadataTitle &&
+      other.diagramSource===this.diagramSource &&
       other.hasDescription === this.hasDescription
     );
   }
@@ -546,11 +555,12 @@ export class CodeLanguageWidget extends WidgetType {
     const applyLanguage = (raw: string): void => {
       const next = raw.trim() === "plain" ? "" : raw.trim();
       const line = view.state.doc.lineAt(this.fenceFrom);
-      const match = /^(```+|~~~+)(\S*)(.*)$/u.exec(line.text);
+      const match = /^(\s*(?:```+|~~~+)[ \t]*)(\S*)(.*)$/u.exec(line.text);
       if (match === null) {
         return;
       }
-      const insert = `${match[1] ?? "```"}${next}${match[3] ?? ""}`;
+      const language = next || (match[3]?.trim() ? "plaintext" : "");
+      const insert = (match[1] ?? "") + language + (match[3] ?? "");
       view.dispatch({
         changes: { from: line.from, to: line.to, insert },
       });
@@ -603,13 +613,22 @@ export class CodeLanguageWidget extends WidgetType {
       "Code block options",
       MENU_ICONS.more,
       () => {
+        const group = blocks(view.state.doc).find(n => n.name === "code-tabs" &&
+          n.body.from <= this.blockFrom && this.blockFrom < n.body.to);
         const items: MenuItem[] = [
           {
-            label: this.hasTitle ? "Remove title" : "Add title",
+            label: "Code settings",
+            run: () => { openCodeSettings(view, this.blockFrom, this.hasTitle); },
+          },
+          {
+            label: this.hasTitle || this.metadataTitle ? "Remove title" : "Add title",
             icon: MENU_ICONS.title,
             run: () => {
               if (this.hasTitle) {
                 removeTitle(view, this.blockFrom);
+              } else if (this.metadataTitle) {
+                const fence = fenceAt(view.state.doc, this.blockFrom);
+                if (fence) updateCodeSettings(view, fence, {...settingsOf(fence),title:""});
               } else {
                 addTitleOp(view, this.blockFrom);
               }
@@ -650,6 +669,7 @@ export class CodeLanguageWidget extends WidgetType {
           { kind: "separator" },
           {
             label: "Delete block",
+            disabled: group?.children.filter(child => child.type === "code").length === 1,
             icon: MENU_ICONS.trash,
             danger: true,
             run: () => {
@@ -671,9 +691,38 @@ export class CodeLanguageWidget extends WidgetType {
     );
 
     actions.append(copy, more);
-    header.append(langButton, actions);
+    header.append(langButton);
+    if(this.metadataTitle&&!this.hasTitle){
+      const title=document.createElement("button");
+      title.type="button";
+      title.className="cm-md-fence-title";
+      title.textContent=this.metadataTitle;
+      title.title="Edit code settings";
+      title.onclick=()=> { openCodeSettings(view,this.blockFrom,false); };
+      header.append(title);
+    }
+    header.append(actions);
     wrap.append(header);
+    if(this.diagramSource!==undefined){
+      const edit=document.createElement("button");
+      edit.type="button";
+      edit.className="ld-diagram-toggle";
+      edit.textContent="Edit diagram";
+      edit.onclick=()=>{
+        editDiagram(view,this.blockFrom);
+      };
+      actions.prepend(edit);
+      const pre=document.createElement("pre");
+      pre.className="cm-diagram-source";
+      pre.textContent=this.diagramSource;
+      wrap.append(pre);
+      this.disposeDiagram=mountDiagram(pre,this.diagramSource,pre,()=>{view.requestMeasure();});
+    }
     return wrap;
+  }
+
+  override destroy(){
+    this.disposeDiagram?.();
   }
 
   override ignoreEvent(): boolean {

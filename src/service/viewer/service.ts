@@ -62,7 +62,28 @@ export class ViewerService {
     const project = await this.projects.readProject(projectSlug);
     const navigation = await this.projects.readNavigation(projectSlug);
     const rootPages = navigation.items;
-    const viewerProject = { title: project.title, slug: project.slug };
+    const appearance = project.appearance;
+    const assetHref = async (name: string | undefined) => {
+      if (!name) return undefined;
+      const path = await this.projects.resolveProjectPath(
+        projectSlug,
+        joinProjectRelativePath("assets", "images", name),
+      );
+      if (!(await pathExists(path))) return undefined;
+      await assertNotSymlink(path);
+      return buildViewerAssetUrl(projectSlug, name);
+    };
+    const [logoHref, faviconHref] = await Promise.all([
+      assetHref(appearance?.logo),
+      assetHref(appearance?.favicon),
+    ]);
+    const viewerProject = {
+      title: project.appearance?.title ?? project.title,
+      slug: project.slug,
+      ...(appearance && { appearance }),
+      ...(logoHref && { logoHref }),
+      ...(faviconHref && { faviconHref }),
+    };
     const navigationTree = buildViewerNavigation(projectSlug, rootPages);
 
     if (rootPages.length === 0) {

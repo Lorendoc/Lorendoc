@@ -1,3 +1,4 @@
+import { parseAppearance } from "../projects/appearance.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -296,6 +297,9 @@ export async function validateExtractedProject(
   }
 
   const project: ProjectRecord = {
+    ...(metaRaw.appearance === undefined
+      ? {}
+      : { appearance: parseAppearance(metaRaw.appearance) }),
     title: metaRaw.title.trim(),
     slug: metaRaw.slug,
     createdAt:

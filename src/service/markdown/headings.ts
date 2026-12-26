@@ -2,6 +2,7 @@ import type {
   Heading as MdastHeading,
   PhrasingContent,
   Root as MdastRoot,
+  RootContent,
 } from "mdast";
 
 import { stripCustomAnchorSuffix } from "./sanitize.js";
@@ -20,12 +21,7 @@ export function applyHeadingAnchors(
   const usedIds = new Set(RESERVED_IDS);
   const headings: Heading[] = [];
 
-  for (const node of tree.children) {
-    if (node.type !== "heading") {
-      continue;
-    }
-
-    const heading: MdastHeading = node;
+  function assign(heading: MdastHeading, include: boolean) {
     const stripped = stripCustomAnchorSuffix(heading.children);
     heading.children = stripped.children;
 
@@ -65,13 +61,25 @@ export function applyHeadingAnchors(
       },
     };
 
-    headings.push({
-      id: uniqueId,
-      title: title.length === 0 ? "" : title,
-      level: heading.depth,
-    });
+    if (include)
+      headings.push({
+        id: uniqueId,
+        title: title.length === 0 ? "" : title,
+        level: heading.depth,
+      });
   }
 
+  // Reserve document anchors before assigning local anchors inside containers.
+  for (const node of tree.children)
+    if (node.type === "heading") assign(node, true);
+  function visit(nodes: RootContent[], inside = false) {
+    for (const node of nodes) {
+      if (inside && node.type === "heading") assign(node, false);
+      if ("children" in node)
+        visit(node.children, inside || node.type === "extension");
+    }
+  }
+  visit(tree.children);
   return { headings };
 }
 
