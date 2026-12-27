@@ -59,7 +59,7 @@ test("serves the public guide below the repository path", async ({ page }) => {
     );
     await page
       .locator("article")
-      .getByRole("link", { name: "Installation", exact: true })
+      .getByRole("link", { name: "Install Lorendoc", exact: true })
       .click();
     await expect(page).toHaveURL(
       /\/Lorendoc\/getting-started\/installation\/#system-requirements$/u,
