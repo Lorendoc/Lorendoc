@@ -8,7 +8,14 @@ import {
   type BuildSnapshotAsset,
 } from "./types.js";
 
-const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".ico",
+]);
 
 export async function listProjectImageAssets(
   imagesRoot: string,

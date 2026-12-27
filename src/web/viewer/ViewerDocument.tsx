@@ -22,7 +22,6 @@ export interface ViewerDocumentProps {
   breadcrumbs: ViewerLink[];
   previous: ViewerLink | null;
   next: ViewerLink | null;
-  theme: ViewerThemePreference;
   resolvedTheme: "light" | "dark";
   expandedIds: Set<string>;
   activeHeadingId: string | null;
@@ -52,7 +51,6 @@ export function ViewerDocument({
   breadcrumbs,
   previous,
   next,
-  theme,
   resolvedTheme,
   expandedIds,
   activeHeadingId,
@@ -125,22 +123,21 @@ export function ViewerDocument({
         <Header
           brand={appearance?.navigation === false ? project : undefined}
           links={appearance?.headerLinks}
-          theme={theme}
           resolvedTheme={resolvedTheme}
           onThemeChange={onThemeChange}
           onOpenSearch={onOpenSearch}
           onToggleNav={onToggleNav}
           navOpen={navOpen}
         />
-        <div className="viewer-stage-body">
-          <main
-            className="viewer-main"
-            ref={(node) => {
-              if (mainScrollRef !== undefined) {
-                mainScrollRef.current = node;
-              }
-            }}
-          >
+        <div
+          className="viewer-stage-body"
+          ref={(node) => {
+            if (mainScrollRef !== undefined) {
+              mainScrollRef.current = node;
+            }
+          }}
+        >
+          <main className="viewer-main">
             {statusMessage !== null ? (
               <p className="viewer-status" role="status">
                 {statusMessage}

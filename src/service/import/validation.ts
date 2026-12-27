@@ -18,8 +18,10 @@ import {
   readUtf8File,
 } from "../storage/fs.js";
 import { MAX_MARKDOWN_BYTES } from "../markdown/types.js";
+import { isIconImage } from "../assets/icon.js";
 
 const IMAGE_SIGNATURES = [
+  { extension: ".ico", matches: isIconImage },
   {
     extension: ".png",
     matches(buffer: Uint8Array): boolean {

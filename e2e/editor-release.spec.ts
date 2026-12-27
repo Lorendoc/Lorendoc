@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function checkSearchKeyboard(page: Page) {
-  const trigger = page.getByRole("button", { name: "Search documentation" });
+  const trigger = page.getByRole("button", { name: "Search" });
   const search = page.getByRole("searchbox", {
     name: "Search pages and headings",
   });
@@ -51,12 +51,12 @@ test("preserves Markdown across editor modes and publishes the saved revision", 
   await expect(editorLogo).toBeVisible();
   await expect(editorLogo).toHaveAttribute("src", /^data:image\/svg\+xml/u);
   expect((await request.get("/favicon.ico")).ok()).toBe(true);
-  const modes = page.getByRole("tablist", { name: "Editor modes" });
-  await modes.getByRole("button", { name: "Source", exact: true }).click();
+  const modes = page.getByRole("group", { name: "Editor modes" });
+  await modes.getByRole("button", { name: "Preview", exact: true }).click();
   const editor = page.locator(".cm-content");
   await expect(editor).toContainText(":::tip[Quick start]");
   await modes.getByRole("button", { name: "Visual", exact: true }).click();
-  await modes.getByRole("button", { name: "Source", exact: true }).click();
+  await modes.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(editor).toContainText(":::tip[Quick start]");
   expect(await (await request.get(path)).json()).toMatchObject({
     content: source,
@@ -83,7 +83,7 @@ test("preserves Markdown across editor modes and publishes the saved revision", 
     )
     .toContain("Verify the installation.");
   await page.reload();
-  await modes.getByRole("button", { name: "Source", exact: true }).click();
+  await modes.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(editor).toContainText("Verify the installation.");
 
   const appearance = await request.put(api + "/appearance", {
@@ -91,9 +91,76 @@ test("preserves Markdown across editor modes and publishes the saved revision", 
   });
   expect(appearance.ok()).toBe(true);
 
+  const sidebarResize = page.getByRole("separator", {
+    name: "Resize project sidebar",
+  });
+  const handle = await sidebarResize.boundingBox();
+  if (!handle) throw new Error("Missing sidebar resize handle");
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 250, handle.y + 100);
+  await page.mouse.up();
+  await expect(sidebarResize).toHaveAttribute("aria-valuenow", "420");
+  await sidebarResize.press("Home");
+  await expect(sidebarResize).toHaveAttribute("aria-valuenow", "220");
+
+  await page.reload();
+  await expect(sidebarResize).toHaveAttribute("aria-valuenow", "220");
+  const projectSettings = page.getByRole("button", {
+    name: "Project settings",
+  });
+  await projectSettings.click();
+  await page
+    .getByLabel("Logo", { exact: true })
+    .setInputFiles(
+      "documentation-data/projects/lorendoc-guide/assets/images/lorendoc-logo.png",
+    );
+  await expect(
+    page.getByText("Logo uploaded. Save appearance to apply."),
+  ).toBeVisible();
+  await page
+    .getByLabel("Favicon", { exact: true })
+    .setInputFiles("src/web/public/favicon.ico");
+  await expect(
+    page.getByText("Favicon uploaded. Save appearance to apply."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Save appearance" }).click();
+  await expect(page.getByText("Appearance saved.")).toBeVisible();
+  await page.reload();
+  await projectSettings.click();
+  await expect(
+    page.getByText("lorendoc-logo.png", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("favicon.ico", { exact: true })).toBeVisible();
+  await expect(page.locator(".project-switcher-trigger img")).toHaveAttribute(
+    "src",
+    /lorendoc-logo\.png\/file$/u,
+  );
+  await expect(page.locator('head link[rel="icon"]')).toHaveAttribute(
+    "href",
+    "/favicon.ico",
+  );
+  await page.locator(".project-switcher-trigger").click();
+  await expect(
+    page.getByRole("option", { name: /Release Guide/u }).locator("img"),
+  ).toBeVisible();
+
   await page.goto(`/view/${project}/installation`);
   await expect(page).toHaveTitle("Release Handbook");
   await expect(page.locator(".viewer")).toHaveAttribute("data-width", "wide");
+  await expect(page.locator(".viewer-nav-brand img")).toHaveAttribute(
+    "src",
+    /lorendoc-logo\.png\/file$/u,
+  );
+  await expect(page.locator('head link[rel="icon"]').last()).toHaveAttribute(
+    "href",
+    /\/assets\/favicon\.ico\/file$/u,
+  );
+  await page.getByRole("button", { name: "Dark theme", exact: true }).click();
+  await expect(page.locator(".viewer")).toHaveAttribute("data-theme", "dark");
+  await expect(
+    page.getByRole("button", { name: "Dark theme", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expect(
     page.getByText("Verify the installation.", { exact: true }),
   ).toBeVisible();
@@ -102,7 +169,7 @@ test("preserves Markdown across editor modes and publishes the saved revision", 
   ).toBe("1-setup");
 
   await checkSearchKeyboard(page);
-  await page.getByRole("button", { name: "Search documentation" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
   const query = page.getByRole("searchbox");
   await query.fill("1. Setup");
   await expect(page.getByRole("option", { name: /1\. Setup/ })).toBeVisible();
@@ -123,6 +190,12 @@ test("preserves Markdown across editor modes and publishes the saved revision", 
   expect(await build.json()).toMatchObject({ status: "success" });
   await page.goto(`/preview-build/${project}/installation/`);
   await expect(page).toHaveTitle("Installation | Release Handbook");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    "href",
+    "../assets/images/favicon.ico",
+  );
+  await page.getByRole("button", { name: "Light theme", exact: true }).click();
+  await expect(page.locator(".viewer")).toHaveAttribute("data-theme", "light");
   await checkSearchKeyboard(page);
   await expect(
     page.getByText("Verify the installation.", { exact: true }),

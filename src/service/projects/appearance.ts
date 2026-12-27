@@ -68,7 +68,9 @@ export function parseAppearance(input: unknown): Appearance {
       case "favicon":
         if (
           typeof value !== "string" ||
-          !/^[a-z0-9][a-z0-9._-]{0,194}\.(?:png|jpe?g|webp|gif)$/iu.test(value)
+          !/^[a-z0-9][a-z0-9._-]{0,194}\.(?:png|jpe?g|webp|gif|ico)$/iu.test(
+            value,
+          )
         )
           invalid(field);
         result[field] = value;

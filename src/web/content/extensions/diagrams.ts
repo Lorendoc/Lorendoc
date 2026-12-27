@@ -1,6 +1,6 @@
 import { renderDiagram } from "./mermaid";
 
-// Keep just one Mermaid frame alive at a time, including in Split mode.
+// Keep just one Mermaid frame alive at a time, including in Preview mode.
 let queue = Promise.resolve();
 
 export function mountDiagram(

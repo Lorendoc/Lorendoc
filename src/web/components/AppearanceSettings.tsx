@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Appearance } from "../../service/projects/appearance";
-import { getProject, saveAppearance, uploadAsset } from "../client/api";
+import { assetFileUrl, saveAppearance, uploadAsset } from "../client/api";
+import type { ProjectRecord } from "../types";
 
 const textFields = [
   ["title", "Site title", 120],
@@ -12,35 +13,17 @@ const textFields = [
 export function AppearanceSettings({
   slug,
   projectTitle,
+  initialAppearance,
+  onSaved,
 }: {
   slug: string;
   projectTitle: string;
+  initialAppearance: Appearance | undefined;
+  onSaved: (project: ProjectRecord) => void;
 }) {
-  const [draft, setDraft] = useState<Appearance>({});
-  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState<Appearance>(initialAppearance ?? {});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  useEffect(() => {
-    let current = true;
-    void getProject(slug)
-      .then((project) => {
-        if (current) {
-          setDraft(project.appearance ?? {});
-          setLoading(false);
-        }
-      })
-      .catch((error: unknown) => {
-        if (current)
-          setMessage(
-            error instanceof Error
-              ? error.message
-              : "Could not load appearance",
-          );
-      });
-    return () => {
-      current = false;
-    };
-  }, [slug]);
 
   function set<K extends keyof Appearance>(key: K, value: Appearance[K]) {
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -52,6 +35,7 @@ export function AppearanceSettings({
     try {
       const updated = await saveAppearance(slug, draft);
       setDraft(updated.appearance ?? {});
+      onSaved(updated);
       setMessage("Appearance saved.");
     } catch (error) {
       setMessage(
@@ -68,6 +52,9 @@ export function AppearanceSettings({
     try {
       const { asset } = await uploadAsset(slug, file);
       set(field, asset.id);
+      setMessage(
+        `${field === "logo" ? "Logo" : "Favicon"} uploaded. Save appearance to apply.`,
+      );
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Could not upload image",
@@ -79,14 +66,14 @@ export function AppearanceSettings({
 
   return (
     <form
-      className="project-settings-form"
+      className="project-settings-form site-settings-form"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
       <h3>Site appearance</h3>
-      <fieldset disabled={busy || loading} className="site-settings-fields">
+      <fieldset disabled={busy} className="site-settings-fields">
         {textFields.map(([key, label, maxLength]) => (
           <label key={key}>
             {label}
@@ -117,24 +104,27 @@ export function AppearanceSettings({
             <option value="dark">Dark</option>
           </select>
         </label>
-        <label>
-          Accent color
-          <input
-            type="color"
-            value={draft.accent ?? "#7c6cff"}
-            onChange={(event) => {
-              set("accent", event.target.value);
+        <div className="site-settings-row">
+          <label>
+            Accent color
+            <input
+              type="color"
+              value={draft.accent ?? "#7c6cff"}
+              onChange={(event) => {
+                set("accent", event.target.value);
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="ghost-button"
+            onClick={() => {
+              set("accent", undefined);
             }}
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            set("accent", undefined);
-          }}
-        >
-          Use default accent
-        </button>
+          >
+            Use default accent
+          </button>
+        </div>
         <label>
           Article width
           <select
@@ -147,7 +137,7 @@ export function AppearanceSettings({
             <option value="wide">Wide</option>
           </select>
         </label>
-        <label>
+        <label className="site-settings-checkbox">
           <input
             type="checkbox"
             checked={draft.navigation !== false}
@@ -157,7 +147,7 @@ export function AppearanceSettings({
           />{" "}
           Show navigation
         </label>
-        <label>
+        <label className="site-settings-checkbox">
           <input
             type="checkbox"
             checked={draft.outline !== false}
@@ -168,12 +158,16 @@ export function AppearanceSettings({
           Show outline
         </label>
         {(["logo", "favicon"] as const).map((field) => (
-          <div key={field}>
+          <div key={field} className="site-settings-image">
             <label>
               {field === "logo" ? "Logo" : "Favicon"}
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept={
+                  field === "favicon"
+                    ? "image/png,image/jpeg,image/webp,image/gif,.ico"
+                    : "image/png,image/jpeg,image/webp,image/gif"
+                }
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
@@ -182,21 +176,28 @@ export function AppearanceSettings({
               />
             </label>
             {draft[field] ? (
-              <button
-                type="button"
-                onClick={() => {
-                  set(field, undefined);
-                }}
-              >
-                Remove {field}
-              </button>
-            ) : null}
+              <div className="site-settings-image-current">
+                <img src={assetFileUrl(slug, draft[field])} alt="" />
+                <span>{draft[field]}</span>
+                <button
+                  type="button"
+                  className="ghost-button"
+                  onClick={() => {
+                    set(field, undefined);
+                  }}
+                >
+                  Remove {field}
+                </button>
+              </div>
+            ) : (
+              <p className="placeholder-copy">No {field} selected</p>
+            )}
           </div>
         ))}
         {(["headerLinks", "footerLinks"] as const).map((field) => {
           const links = draft[field] ?? [];
           return (
-            <fieldset key={field}>
+            <fieldset key={field} className="site-settings-links">
               <legend>
                 {field === "headerLinks" ? "Header links" : "Footer links"}
               </legend>
@@ -239,36 +240,41 @@ export function AppearanceSettings({
                       }}
                     />
                   </label>
-                  <button
-                    type="button"
-                    disabled={index === 0}
-                    onClick={() => {
-                      const reordered = [...links];
-                      reordered.splice(
-                        index - 1,
-                        2,
-                        ...links.slice(index - 1, index + 1).reverse(),
-                      );
-                      set(field, reordered);
-                    }}
-                  >
-                    Move up
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      set(
-                        field,
-                        links.filter((_, position) => position !== index),
-                      );
-                    }}
-                  >
-                    Remove link
-                  </button>
+                  <div className="site-settings-actions">
+                    <button
+                      type="button"
+                      className="ghost-button"
+                      disabled={index === 0}
+                      onClick={() => {
+                        const reordered = [...links];
+                        reordered.splice(
+                          index - 1,
+                          2,
+                          ...links.slice(index - 1, index + 1).reverse(),
+                        );
+                        set(field, reordered);
+                      }}
+                    >
+                      Move up
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-button"
+                      onClick={() => {
+                        set(
+                          field,
+                          links.filter((_, position) => position !== index),
+                        );
+                      }}
+                    >
+                      Remove link
+                    </button>
+                  </div>
                 </div>
               ))}
               <button
                 type="button"
+                className="ghost-button"
                 disabled={links.length >= 10}
                 onClick={() => {
                   set(field, [...links, { label: "", url: "" }]);
@@ -297,12 +303,13 @@ export function AppearanceSettings({
           </strong>
           {draft.description ? <p>{draft.description}</p> : null}
         </section>
-        <div>
+        <div className="site-settings-actions">
           <button type="submit" className="primary-button">
             Save appearance
           </button>
           <button
             type="button"
+            className="ghost-button"
             onClick={() => {
               setDraft({});
               setMessage("Defaults selected. Save to apply.");
@@ -312,7 +319,9 @@ export function AppearanceSettings({
           </button>
         </div>
       </fieldset>
-      <p role="status">{message}</p>
+      <p className="site-settings-status" role="status">
+        {message}
+      </p>
     </form>
   );
 }

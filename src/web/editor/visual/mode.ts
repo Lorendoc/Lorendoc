@@ -1,22 +1,14 @@
-export type WorkspaceEditorMode = "visual" | "source" | "split" | "preview";
+export type WorkspaceEditorMode = "visual" | "preview";
 
 export const MODE_STORAGE_KEY = "lorendoc.editor.mode";
 
 export function parseStoredEditorMode(
   raw: string | null,
 ): WorkspaceEditorMode | null {
-  if (
-    raw === "visual" ||
-    raw === "source" ||
-    raw === "split" ||
-    raw === "preview"
-  ) {
+  if (raw === "visual" || raw === "preview") {
     return raw;
   }
-  // Phase 1–5 stored "edit" for the CodeMirror-only mode.
-  if (raw === "edit") {
-    return "source";
-  }
+  if (raw === "split" || raw === "source" || raw === "edit") return "preview";
   return null;
 }
 
@@ -36,10 +28,6 @@ export function modeLabel(mode: WorkspaceEditorMode): string {
   switch (mode) {
     case "visual":
       return "Visual";
-    case "source":
-      return "Source";
-    case "split":
-      return "Split";
     case "preview":
       return "Preview";
   }

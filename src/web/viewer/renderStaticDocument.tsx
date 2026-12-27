@@ -38,7 +38,6 @@ export function renderStaticDocument(input: RenderStaticDocumentInput): string {
       breadcrumbs: input.breadcrumbs,
       previous: input.previous,
       next: input.next,
-      theme: input.project.appearance?.theme ?? "system",
       resolvedTheme:
         input.project.appearance?.theme === "light" ? "light" : "dark",
       expandedIds,

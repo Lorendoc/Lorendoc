@@ -4,8 +4,8 @@
 
 Lorendoc is a self-hosted editor for writing and publishing documentation. Use
 it to organize product guides, project handbooks and reference pages. Write in
-Visual or Source mode, preview the result as you work, and build a standalone
-site from your Markdown when it is ready to share.
+Visual mode or edit Markdown alongside the rendered page in Preview. Build a
+standalone site when it is ready to share.
 
 See the [Extended Markdown guide](EXTENDED_MARKDOWN.md) for callouts, code
 metadata, tabs, cards, accordions and local Mermaid diagrams.
@@ -19,7 +19,7 @@ metadata, tabs, cards, accordions and local Mermaid diagrams.
   or ZIP archives and export or import project sources separately.
 - Automate project, page, navigation and asset work through REST or MCP.
 
-![Lorendoc in Split mode with Markdown source and a rendered preview](documentation-data/media/editor.png)
+![Lorendoc with Markdown source and a live preview side by side](documentation-data/media/editor.png)
 
 Browse the [live documentation](https://lorendoc.github.io/Lorendoc/) to see the
 published result, including page navigation, search and Markdown examples.

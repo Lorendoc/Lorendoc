@@ -50,7 +50,9 @@ describe("custom anchors", () => {
 
 describe("editor mode preferences", () => {
   it("migrates edit to source and defaults to visual", () => {
-    expect(parseStoredEditorMode("edit")).toBe("source");
+    for (const previousMode of ["edit", "source", "split"]) {
+      expect(parseStoredEditorMode(previousMode)).toBe("preview");
+    }
     expect(parseStoredEditorMode(null)).toBe(null);
 
     const memory = new Map<string, string>();
@@ -69,7 +71,7 @@ describe("editor mode preferences", () => {
     });
     expect(loadEditorModePreference()).toBe("visual");
     memory.set("lorendoc.editor.mode", "edit");
-    expect(loadEditorModePreference()).toBe("source");
+    expect(loadEditorModePreference()).toBe("preview");
     Reflect.deleteProperty(globalThis, "window");
   });
 });

@@ -3,6 +3,7 @@ export type MenuItem =
       kind?: "item";
       label: string;
       icon?: string;
+      checked?: boolean;
       danger?: boolean;
       disabled?: boolean;
       run: () => void;
@@ -80,7 +81,13 @@ export function openFloatingMenu(
     const button = document.createElement("button");
     button.type = "button";
     button.className = `ld-menu-item${item.danger === true ? " is-danger" : ""}`;
-    button.setAttribute("role", "menuitem");
+    button.setAttribute(
+      "role",
+      item.checked === undefined ? "menuitem" : "menuitemradio",
+    );
+    if (item.checked !== undefined) {
+      button.setAttribute("aria-checked", String(item.checked));
+    }
     button.disabled = item.disabled === true;
 
     if (item.icon !== undefined && item.icon.length > 0) {
@@ -95,6 +102,13 @@ export function openFloatingMenu(
     label.className = "ld-menu-label";
     label.textContent = item.label;
     button.append(label);
+    if (item.checked === true) {
+      const check = document.createElement("span");
+      check.className = "ld-menu-check";
+      check.setAttribute("aria-hidden", "true");
+      check.innerHTML = MENU_ICONS.check;
+      button.append(check);
+    }
 
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();

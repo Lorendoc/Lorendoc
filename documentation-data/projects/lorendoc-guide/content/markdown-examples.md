@@ -13,7 +13,7 @@ reader work through a sequence.
 | Mode    | Use it for                         |
 | ------- | ---------------------------------- |
 | Visual  | Writing and formatting a page      |
-| Source  | Editing the Markdown text directly |
+| Preview | Editing Markdown beside the result |
 | Preview | Reading a draft as it will appear  |
 
 ## Callouts

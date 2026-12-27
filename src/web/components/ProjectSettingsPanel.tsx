@@ -13,6 +13,7 @@ interface ProjectSettingsPanelProps {
   exporting: boolean;
   errorMessage: string | null;
   onSave(input: { title: string; slug: string }): void;
+  onAppearanceSaved(project: ProjectRecord): void;
   onDelete(confirmedSlug: string): void;
   onExportProject(): void;
   onClose(): void;
@@ -25,6 +26,7 @@ function ProjectSettingsForm({
   exporting,
   errorMessage,
   onSave,
+  onAppearanceSaved,
   onDelete,
   onExportProject,
   onClose,
@@ -154,6 +156,8 @@ function ProjectSettingsForm({
         key={project.slug}
         slug={project.slug}
         projectTitle={project.title}
+        initialAppearance={project.appearance}
+        onSaved={onAppearanceSaved}
       />
 
       <section className="project-settings-data" aria-label="Project data">

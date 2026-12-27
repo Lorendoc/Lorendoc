@@ -23,8 +23,10 @@ import {
   withProjectLock,
   writeFileAtomic,
 } from "../storage/fs.js";
+import { isIconImage } from "./icon.js";
 
 const IMAGE_SIGNATURES = [
+  { kind: "image/x-icon", extension: ".ico", matches: isIconImage },
   {
     kind: "image/png",
     extension: ".png",

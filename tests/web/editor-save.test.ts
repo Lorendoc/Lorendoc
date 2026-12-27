@@ -380,7 +380,7 @@ it("extends a visual link label on both edges and exits on a space", async () =>
   expect(view.state.doc.toString()).toBe(
     "[www.google.com234](google.com) outside",
   );
-  await clickButton(".mode-switch button", "Source");
+  await clickButton(".mode-switch button", "Preview");
   await run(() => {
     view.dispatch({ selection: { anchor: 0 } });
   });
@@ -470,7 +470,7 @@ it("unwraps links with missing destinations without deleting visible text or ima
   const { view } = await mount(
     "[one]()[two](  )[three](<>)[](url)[]() [ok](abc) ![photo]() [ref][id]",
   );
-  await clickButton(".mode-switch button", "Source");
+  await clickButton(".mode-switch button", "Preview");
   expect(view.state.doc.toString()).toBe(
     "onetwothree [ok](abc) ![photo]() [ref][id]",
   );
@@ -478,7 +478,7 @@ it("unwraps links with missing destinations without deleting visible text or ima
 
 it("saves the cleaned source and keeps the editor in sync", async () => {
   const { view, save } = await mount("before");
-  await clickButton(".mode-switch button", "Source");
+  await clickButton(".mode-switch button", "Preview");
   await run(() => {
     view.dispatch({ changes: { from: 6, insert: "[](url) after" } });
   });
@@ -487,13 +487,13 @@ it("saves the cleaned source and keeps the editor in sync", async () => {
   expect(view.state.doc.toString()).toBe("before after");
 });
 
-it("removes only unlabeled links when leaving Source and keeps the cleanup undoable", async () => {
+it("removes only unlabeled links when leaving Preview and keeps the cleanup undoable", async () => {
   const kept =
     "[https://example.org]5\n\n![](image.png) [ok](/a) " +
     "\\[](literal)\n\n`[](code)`\n\n```md\n[](example)\n```";
   const source = "a[](url)b[  ](https://example.org/a(b))c\n\n" + kept;
   const { view } = await mount("");
-  await clickButton(".mode-switch button", "Source");
+  await clickButton(".mode-switch button", "Preview");
   await run(() => {
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: source },
@@ -746,7 +746,7 @@ it("guards navigation when undo returns to the old revision during a save", asyn
   expect(find(".save-pill").textContent).toContain("Saved");
 });
 
-it("keeps both cell edits through Visual, Source and undo", async () => {
+it("keeps both cell edits through Visual, Preview and undo", async () => {
   const { view } = await mount("| A | B |\n| --- | --- |\n| x | y |");
   for (const [col, value] of ["first", "second"].entries()) {
     const cell = find(`.cm-md-table-td[data-col='${String(col)}']`);
@@ -756,7 +756,7 @@ it("keeps both cell edits through Visual, Source and undo", async () => {
       cell.dispatchEvent(new InputEvent("input", { bubbles: true }));
     });
   }
-  await clickButton(".mode-switch button", "Source");
+  await clickButton(".mode-switch button", "Preview");
   expect(editor().state.doc.toString()).toContain("| first | second |");
   await clickButton(".mode-switch button", "Visual");
   expect(editor()).toBe(view);
@@ -766,9 +766,9 @@ it("keeps both cell edits through Visual, Source and undo", async () => {
   expect(view.state.doc.toString()).toContain("| first | y |");
 });
 
-it("keeps the draft and history on a revision conflict in Source mode", async () => {
+it("keeps the draft and history on a revision conflict in Preview mode", async () => {
   const { view, pending } = await mount();
-  await clickButton(".mode-switch button", "Source");
+  await clickButton(".mode-switch button", "Preview");
   await run(() => {
     view.dispatch({ changes: { from: 3, insert: "d" } });
   });
@@ -919,7 +919,7 @@ it("retains a backwards code selection through every mode", async () => {
   await run(() => {
     view.dispatch({ selection: { anchor, head } });
   });
-  for (const mode of ["Source", "Split", "Preview", "Visual"]) {
+  for (const mode of ["Preview", "Visual"]) {
     await clickButton(".mode-switch button", mode);
     expect(editor()).toBe(view);
     expect(view.state.selection.main).toMatchObject({ anchor, head });

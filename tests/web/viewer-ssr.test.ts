@@ -53,7 +53,6 @@ describe("viewer static rendering", () => {
           title: "Docker",
           href: "/view/spreadwing/getting-started/installation/docker",
         },
-        theme: "dark",
         resolvedTheme: "dark",
         expandedIds: new Set(["gs"]),
         activeHeadingId: "requirements",
@@ -70,9 +69,9 @@ describe("viewer static rendering", () => {
     );
 
     expect(html).toContain("viewer-header");
-    expect(html).toContain("viewer-theme-dropdown");
+    expect(html).not.toContain("viewer-theme-dropdown");
     expect(html).toContain('data-resolved-theme="dark"');
-    for (const value of ["system", "light", "dark"]) {
+    for (const value of ["light", "dark"]) {
       expect(html).toContain(`data-theme-value="${value}"`);
     }
     expect(html).toContain("Documentation");

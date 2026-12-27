@@ -9,10 +9,9 @@ in the navigation.
 
 ## Edit, preview and save
 
-Use **Visual** mode to format text, insert links and work with tables. Use
-**Source** mode when you want to edit the Markdown directly. **Split** shows the
-source beside its rendered preview, and **Preview** gives the rendered page the
-full workspace.
+Use **Visual** mode to format text, insert links and work with tables.
+**Preview** shows editable Markdown beside the live preview. Drag the divider to
+adjust the space for each pane on a wide screen.
 
 Save the page to update the project. Open **View documentation** to read the
 saved version with navigation, search and a page outline.

@@ -153,7 +153,7 @@ export function ProjectSwitcher({
           }
         }}
       >
-        <ProjectIcon title={triggerProject.title} slug={triggerProject.slug} />
+        <ProjectIcon key={triggerProject.slug} project={triggerProject} />
         <span className="project-switcher-title">
           {activeProject?.title ?? "Select project"}
         </span>
@@ -208,7 +208,7 @@ export function ProjectSwitcher({
                         selectProject(project.slug);
                       }}
                     >
-                      <ProjectIcon title={project.title} slug={project.slug} />
+                      <ProjectIcon project={project} />
                       <span className="project-switcher-item-copy">
                         <strong>{project.title}</strong>
                         <span>{project.slug}</span>

@@ -434,7 +434,6 @@ export function ViewerApp() {
           breadcrumbs={[]}
           previous={null}
           next={null}
-          theme={theme}
           resolvedTheme={resolvedTheme}
           expandedIds={expandedIds}
           activeHeadingId={null}
@@ -498,7 +497,6 @@ export function ViewerApp() {
         breadcrumbs={breadcrumbs}
         previous={previous}
         next={next}
-        theme={theme}
         resolvedTheme={resolvedTheme}
         expandedIds={expandedIds}
         activeHeadingId={activeHeadingId}

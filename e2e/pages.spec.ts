@@ -69,7 +69,7 @@ test("serves the public guide below the repository path", async ({ page }) => {
     expect((await imageResponse).ok()).toBe(true);
     await expect(image).toBeVisible();
 
-    await page.getByRole("button", { name: "Search documentation" }).click();
+    await page.getByRole("button", { name: "Search" }).click();
     const search = page.getByRole("searchbox");
     await search.fill("Getting Started");
     await expect(

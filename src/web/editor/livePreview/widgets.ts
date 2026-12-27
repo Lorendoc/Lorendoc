@@ -642,6 +642,7 @@ export class CodeLanguageWidget extends WidgetType {
       const options = listCodeLanguageOptions();
       const items: MenuItem[] = options.map((lang) => ({
         label: lang,
+        checked: lang === current,
         run: () => {
           applyLanguage(lang);
         },

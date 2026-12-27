@@ -32,8 +32,6 @@ interface StaticSearchIndexFile {
   }>;
 }
 
-const THEME_OPTIONS: ViewerThemePreference[] = ["system", "light", "dark"];
-
 function boot(): void {
   const root = document.querySelector(".viewer");
   if (!(root instanceof HTMLElement)) {
@@ -41,7 +39,7 @@ function boot(): void {
   }
 
   const pageDepth = Number(root.dataset.pageDepth ?? "0");
-  const main = document.querySelector(".viewer-main");
+  const main = root.querySelector(".viewer-stage-body");
   const article = document.querySelector("#viewer-article");
   if (article instanceof HTMLElement) initializeExtensions(article);
 
@@ -72,59 +70,14 @@ function initTheme(root: HTMLElement): void {
     applyTheme(root, preference, systemDark);
   });
 
-  const menu = root.querySelector(".viewer-theme-menu");
-  const button = root.querySelector(".viewer-theme-button");
-  const dropdown = root.querySelector(".viewer-theme-dropdown");
-
-  button?.addEventListener("click", () => {
-    const open =
-      dropdown instanceof HTMLElement && !dropdown.hasAttribute("hidden");
-    if (dropdown instanceof HTMLElement) {
-      if (open) {
-        dropdown.setAttribute("hidden", "");
-      } else {
-        dropdown.removeAttribute("hidden");
-      }
-    }
-    button.setAttribute("aria-expanded", open ? "false" : "true");
-  });
-
-  document.addEventListener("mousedown", (event) => {
-    if (!(menu instanceof HTMLElement)) {
-      return;
-    }
-    if (
-      !menu.contains(event.target as Node) &&
-      dropdown instanceof HTMLElement
-    ) {
-      dropdown.setAttribute("hidden", "");
-      button?.setAttribute("aria-expanded", "false");
-    }
-  });
-
-  root.querySelectorAll(".viewer-theme-option").forEach((option) => {
-    option.addEventListener("click", () => {
-      const value = option.getAttribute("data-theme-value");
-      if (value === "light" || value === "dark" || value === "system") {
-        preference = value;
-        saveThemePreference(preference);
-        applyTheme(root, preference, systemDark);
-      }
-      if (dropdown instanceof HTMLElement) {
-        dropdown.setAttribute("hidden", "");
-      }
-      button?.setAttribute("aria-expanded", "false");
+  root.querySelectorAll(".viewer-theme-button").forEach((button) => {
+    button.addEventListener("click", () => {
+      const value = button.getAttribute("data-theme-value");
+      if (value !== "light" && value !== "dark") return;
+      preference = value;
+      saveThemePreference(preference);
+      applyTheme(root, preference, systemDark);
     });
-  });
-
-  // Ensure option data attributes exist for static markup without React handlers.
-  root.querySelectorAll(".viewer-theme-option").forEach((option, index) => {
-    if (!option.hasAttribute("data-theme-value")) {
-      const value = THEME_OPTIONS[index];
-      if (value !== undefined) {
-        option.setAttribute("data-theme-value", value);
-      }
-    }
   });
 }
 
@@ -135,16 +88,14 @@ function applyTheme(
 ): void {
   const resolved = resolveTheme(preference, systemDark);
   root
-    .querySelector(".viewer-theme-button")
+    .querySelector(".viewer-theme-controls")
     ?.setAttribute("data-resolved-theme", resolved);
   root.setAttribute("data-theme", resolved);
   document.documentElement.setAttribute("data-theme", resolved);
 
-  root.querySelectorAll(".viewer-theme-option").forEach((option) => {
-    const value = option.getAttribute("data-theme-value");
-    const selected = value === preference;
-    option.classList.toggle("is-active", selected);
-    option.setAttribute("aria-checked", selected ? "true" : "false");
+  root.querySelectorAll(".viewer-theme-button").forEach((button) => {
+    const active = button.getAttribute("data-theme-value") === resolved;
+    button.setAttribute("aria-pressed", String(active));
   });
 }
 

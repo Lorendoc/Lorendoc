@@ -1,12 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
-
 import lorendocLogo from "../../branding/lorendoc-logo.svg?inline";
 import type { ViewerThemePreference } from "../types";
 
 interface HeaderProps {
   brand?: { title: string; logoHref?: string } | undefined;
   links?: { label: string; url: string }[] | undefined;
-  theme: ViewerThemePreference;
   resolvedTheme: "light" | "dark";
   onThemeChange: (theme: ViewerThemePreference) => void;
   onOpenSearch: () => void;
@@ -17,7 +14,6 @@ interface HeaderProps {
 export function Header({
   brand,
   links,
-  theme,
   resolvedTheme,
   onThemeChange,
   onOpenSearch,
@@ -52,10 +48,24 @@ export function Header({
           type="button"
           className="viewer-search-trigger"
           onClick={onOpenSearch}
-          aria-label="Search documentation"
         >
-          <span className="viewer-search-label">Search documentation...</span>
-          <kbd className="viewer-search-kbd">Ctrl K</kbd>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="10.5" cy="10.5" r="6" />
+            <path d="m15 15 4.5 4.5" />
+          </svg>
+          <span className="viewer-search-label">Search</span>
+          <kbd className="viewer-search-kbd" aria-hidden="true">
+            Ctrl K
+          </kbd>
         </button>
       </div>
 
@@ -69,8 +79,7 @@ export function Header({
             ))}
           </nav>
         ) : null}
-        <ThemeMenu
-          theme={theme}
+        <ThemeButtons
           resolvedTheme={resolvedTheme}
           onThemeChange={onThemeChange}
         />
@@ -79,108 +88,42 @@ export function Header({
   );
 }
 
-interface ThemeMenuProps {
-  theme: ViewerThemePreference;
-  resolvedTheme: "light" | "dark";
-  onThemeChange: (theme: ViewerThemePreference) => void;
-}
+type ThemeButtonsProps = Pick<HeaderProps, "resolvedTheme" | "onThemeChange">;
 
-function ThemeMenu({ theme, resolvedTheme, onThemeChange }: ThemeMenuProps) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const menuId = useId();
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function onPointerDown(event: MouseEvent): void {
-      if (
-        rootRef.current !== null &&
-        !rootRef.current.contains(event.target as Node)
-      ) {
-        setOpen(false);
-      }
-    }
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
-
-  const options: Array<{ value: ViewerThemePreference; label: string }> = [
-    { value: "system", label: "System" },
-    { value: "light", label: "Light" },
-    { value: "dark", label: "Dark" },
-  ];
-
+function ThemeButtons({ resolvedTheme, onThemeChange }: ThemeButtonsProps) {
   return (
-    <div className="viewer-theme-menu" ref={rootRef}>
+    <div
+      className="viewer-theme-controls"
+      role="group"
+      aria-label="Color theme"
+      data-resolved-theme={resolvedTheme}
+    >
       <button
         type="button"
         className="viewer-theme-button"
-        data-resolved-theme={resolvedTheme}
-        aria-label="Color theme"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={menuId}
+        aria-label="Light theme"
+        title="Light theme"
+        aria-pressed={resolvedTheme === "light"}
+        data-theme-value="light"
         onClick={() => {
-          setOpen((current) => !current);
+          onThemeChange("light");
+        }}
+      >
+        <SunIcon />
+      </button>
+      <button
+        type="button"
+        className="viewer-theme-button"
+        aria-label="Dark theme"
+        title="Dark theme"
+        aria-pressed={resolvedTheme === "dark"}
+        data-theme-value="dark"
+        onClick={() => {
+          onThemeChange("dark");
         }}
       >
         <MoonIcon />
-        <SunIcon />
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path
-            d="m3 4.5 3 3 3-3"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
-        </svg>
       </button>
-      <ul
-        id={menuId}
-        className="viewer-theme-dropdown"
-        role="menu"
-        aria-label="Color theme"
-        hidden={!open}
-      >
-        {options.map((option) => {
-          const selected = option.value === theme;
-          return (
-            <li key={option.value} role="none">
-              <button
-                type="button"
-                role="menuitemradio"
-                className={`viewer-theme-option${selected ? " is-active" : ""}`}
-                aria-checked={selected}
-                data-theme-value={option.value}
-                onClick={() => {
-                  onThemeChange(option.value);
-                  setOpen(false);
-                }}
-              >
-                <span>{option.label}</span>
-                <span className="viewer-theme-check" aria-hidden="true">
-                  ✓
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
     </div>
   );
 }
