@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 5 220 220" role="img" aria-labelledby="title">
+  <title id="title">Lorendoc</title>
+  <g fill="none" stroke="#6D7BEA" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke-width="10">
+      <path d="M27 177.5 L55.5 49 C57.7 39 65.8 33 76 33 H173 C178.5 33 183 36.5 181 43 L155.3 167.5 C154 174.5 150 177.5 143 177.5 Z"/>
+      <path d="M27 177.5 C23.5 181 21.9 189 26.4 195 C28.3 198 30.5 199 34 199 H159.5 C170.3 199 173.5 191.7 176 181.5 L199.8 66.5 C200.8 61 198.5 58 193.5 56.5"/>
+    </g>
+    <path stroke-width="9.5" d="M73 147.5 L131.6 91.5 L109.5 67.5 L80.5 94 L127.4 147.5"/>
+  </g>
+</svg>

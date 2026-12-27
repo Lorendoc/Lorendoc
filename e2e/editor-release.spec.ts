@@ -47,6 +47,10 @@ test("preserves Markdown across editor modes and publishes the saved revision", 
   expect(seeded.ok()).toBe(true);
 
   await page.goto(`/projects/${project}/pages/${initial.id}`);
+  const editorLogo = page.locator(".logo-mark");
+  await expect(editorLogo).toBeVisible();
+  await expect(editorLogo).toHaveAttribute("src", /^data:image\/svg\+xml/u);
+  expect((await request.get("/favicon.ico")).ok()).toBe(true);
   const modes = page.getByRole("tablist", { name: "Editor modes" });
   await modes.getByRole("button", { name: "Source", exact: true }).click();
   const editor = page.locator(".cm-content");

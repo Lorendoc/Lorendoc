@@ -1,13 +1,16 @@
 # Getting Started
 
-Lorendoc is a self-hosted Markdown editor and static documentation builder.
+Lorendoc helps you write, organize and publish product guides, project handbooks
+and reference pages. The editor stores your work as Markdown and builds a
+standalone website when you are ready to share it.
 
-This site is a static export. It shows how readers navigate and search
-documentation published from a Lorendoc project.
+1. [Install Lorendoc](./installation.md#system-requirements).
+2. [Write a guide](./writing-a-guide.md) and preview your changes.
+3. [Publish a static site](./publishing.md) or
+   [connect an integration](./api-and-mcp.md).
 
-See [Installation](./installation.md#system-requirements) to run the editor.
-
-> Back up the data volume before replacing the application container.
+This guide is a live example of a Lorendoc export. Try the search button, switch
+themes or open the [Markdown examples](./markdown-examples.md).
 
 ```mermaid
 flowchart LR

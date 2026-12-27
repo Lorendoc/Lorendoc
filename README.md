@@ -1,8 +1,11 @@
 # Lorendoc
 
-Lorendoc is an open-source, self-hosted documentation management platform built
-around Markdown content. Authors can edit in Visual or Source mode on one
-CodeMirror 6 buffer; Markdown remains the only on-disk document format.
+<img src="src/web/branding/lorendoc-logo.svg" alt="" width="56" height="56" />
+
+Lorendoc is a self-hosted editor for writing and publishing documentation. Use
+it to organize product guides, project handbooks and reference pages. Write in
+Visual or Source mode, preview the result as you work, and build a standalone
+site from your Markdown when it is ready to share.
 
 See the [Extended Markdown guide](EXTENDED_MARKDOWN.md) for callouts, code
 metadata, tabs, cards, accordions and local Mermaid diagrams.
@@ -15,6 +18,11 @@ metadata, tabs, cards, accordions and local Mermaid diagrams.
 - Build static documentation for independent hosting. Export websites as folders
   or ZIP archives and export or import project sources separately.
 - Automate project, page, navigation and asset work through REST or MCP.
+
+![Lorendoc in Split mode with Markdown source and a rendered preview](documentation-data/media/editor.png)
+
+Browse the [live documentation](https://lorendoc.github.io/Lorendoc/) to see the
+published result, including page navigation, search and Markdown examples.
 
 ## Requirements
 

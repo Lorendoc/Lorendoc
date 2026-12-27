@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import lorendocLogo from "../../branding/lorendoc-logo.svg?inline";
 import type { ViewerThemePreference } from "../types";
 
 interface HeaderProps {
@@ -27,9 +28,11 @@ export function Header({
     <header className="viewer-header">
       {brand ? (
         <div className="viewer-header-brand">
-          {brand.logoHref ? (
-            <img className="viewer-site-logo" src={brand.logoHref} alt="" />
-          ) : null}
+          <img
+            className="viewer-site-logo"
+            src={brand.logoHref ?? lorendocLogo}
+            alt=""
+          />
           <span>{brand.title}</span>
         </div>
       ) : null}

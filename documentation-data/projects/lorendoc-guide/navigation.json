@@ -14,6 +14,30 @@
           "file": "installation.md"
         }
       ]
+    },
+    {
+      "title": "Writing a Guide",
+      "file": "writing-a-guide.md",
+      "id": "1abcdefghj",
+      "slug": "writing-a-guide"
+    },
+    {
+      "title": "Markdown Examples",
+      "file": "markdown-examples.md",
+      "id": "2abcdefghj",
+      "slug": "markdown-examples"
+    },
+    {
+      "title": "Publishing",
+      "file": "publishing.md",
+      "id": "3abcdefghj",
+      "slug": "publishing"
+    },
+    {
+      "title": "API and MCP",
+      "file": "api-and-mcp.md",
+      "id": "4abcdefghj",
+      "slug": "api-and-mcp"
     }
   ]
 }

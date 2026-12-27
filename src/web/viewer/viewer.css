@@ -113,19 +113,6 @@ html[data-theme="light"] .viewer {
   border-bottom: 1px solid var(--viewer-border);
 }
 
-.viewer-logo {
-  display: grid;
-  width: 1.7rem;
-  height: 1.7rem;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: 0.4rem;
-  background: var(--viewer-accent);
-  color: #fff;
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
 .viewer-project-title {
   overflow: hidden;
   font-weight: 600;
@@ -394,8 +381,8 @@ html[data-theme="light"] .viewer {
   margin: 0;
   padding: 0.85rem 1rem;
   border-top: 1px solid var(--viewer-border);
-  color: var(--viewer-muted);
-  font-size: 0.75rem;
+  color: color-mix(in srgb, var(--viewer-muted) 88%, var(--viewer-surface));
+  font-size: 0.6875rem;
 }
 
 .viewer-main {
@@ -972,6 +959,7 @@ html[data-theme="light"] .viewer-article-body pre {
 .viewer-site-logo {
   width: 2rem;
   height: 2rem;
+  flex-shrink: 0;
   object-fit: contain;
 }
 

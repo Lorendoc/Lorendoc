@@ -13,6 +13,8 @@ import {
   type RefObject,
 } from "react";
 
+import lorendocLogo from "./branding/lorendoc-logo.svg?inline";
+
 import {
   ApiError,
   assetFileUrl,
@@ -1929,9 +1931,13 @@ export function App() {
       <>
         <main className="empty-state-shell">
           <section className="empty-state-card">
-            <div className="welcome-icon" aria-hidden="true">
-              {routeMissing !== null ? "!" : "📖"}
-            </div>
+            {routeMissing !== null ? (
+              <div className="welcome-icon" aria-hidden="true">
+                !
+              </div>
+            ) : (
+              <img className="welcome-brand" src={lorendocLogo} alt="" />
+            )}
             {routeMissing !== null ? (
               <>
                 <h1>Project not found</h1>
@@ -2095,9 +2101,7 @@ export function App() {
       />
       <header className="app-header">
         <div className="app-header-start">
-          <span className="logo-mark" aria-hidden="true">
-            L
-          </span>
+          <img className="logo-mark" src={lorendocLogo} alt="" />
           <span className="brand-name">Lorendoc</span>
         </div>
         <div className="app-header-center">
@@ -2297,7 +2301,11 @@ export function App() {
           </section>
 
           <div className="sidebar-footer">
-            <span>{projectLoading ? "Loading..." : "Powered by Lorendoc"}</span>
+            {projectLoading ? (
+              <span>Loading...</span>
+            ) : (
+              <span className="sidebar-credit">Powered by Lorendoc</span>
+            )}
             <label className="range-control compact-range">
               Width
               <input

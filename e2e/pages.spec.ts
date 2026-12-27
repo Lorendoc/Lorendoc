@@ -37,6 +37,20 @@ test("serves the public guide below the repository path", async ({ page }) => {
     await expect(
       page.getByRole("heading", { name: /Getting Started$/u, level: 1 }),
     ).toBeVisible();
+    const logo = page.locator(".viewer-nav-brand img");
+    await expect(logo).toBeVisible();
+    const brandUrl = await logo.getAttribute("src");
+    const faviconUrl = await page
+      .locator('link[rel="icon"]')
+      .getAttribute("href");
+    expect(brandUrl).toContain("lorendoc-logo.png");
+    expect(faviconUrl).toContain("lorendoc-favicon.png");
+    for (const asset of [brandUrl, faviconUrl]) {
+      if (asset === null) throw new Error("Missing brand asset URL");
+      expect(
+        (await page.request.get(new URL(asset, page.url()).href)).ok(),
+      ).toBe(true);
+    }
     await expect(
       page.getByRole("img", { name: "Mermaid diagram" }),
     ).toBeVisible();
@@ -63,6 +77,13 @@ test("serves the public guide below the repository path", async ({ page }) => {
     ).toBeVisible();
     await search.press("Enter");
     await expect(page).toHaveURL(/\/Lorendoc\/getting-started\/$/u);
+    await page
+      .getByRole("link", { name: "Markdown Examples", exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/Lorendoc\/markdown-examples\/$/u);
+    await expect(page.locator("article").getByRole("table")).toBeVisible();
     expect(unexpected).toEqual([]);
   } finally {
     await app.close();

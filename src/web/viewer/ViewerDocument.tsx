@@ -1,4 +1,5 @@
 import { Article } from "./components/Article";
+import lorendocLogo from "../branding/lorendoc-logo.svg?inline";
 import { Header } from "./components/Header";
 import type { CSSProperties } from "react";
 import { Navigation } from "./components/Navigation";
@@ -103,13 +104,11 @@ export function ViewerDocument({
 
       <aside className="viewer-nav-pane">
         <div className="viewer-nav-brand">
-          {project.logoHref ? (
-            <img className="viewer-site-logo" src={project.logoHref} alt="" />
-          ) : (
-            <span className="viewer-logo" aria-hidden="true">
-              L
-            </span>
-          )}
+          <img
+            className="viewer-site-logo"
+            src={project.logoHref ?? lorendocLogo}
+            alt=""
+          />
           <span className="viewer-project-title">{project.title}</span>
         </div>
         <Navigation
