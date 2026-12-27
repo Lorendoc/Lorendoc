@@ -37,7 +37,21 @@
       "title": "API and MCP",
       "file": "api-and-mcp.md",
       "id": "4abcdefghj",
-      "slug": "api-and-mcp"
+      "slug": "api-and-mcp",
+      "children": [
+        {
+          "id": "5abcdefghj",
+          "title": "REST API Guide",
+          "slug": "rest-api",
+          "file": "rest-api.md"
+        },
+        {
+          "id": "6abcdefghj",
+          "title": "REST API Reference",
+          "slug": "rest-reference",
+          "file": "rest-reference.md"
+        }
+      ]
     }
   ]
 }

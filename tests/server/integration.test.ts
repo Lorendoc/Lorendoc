@@ -340,22 +340,27 @@ it("authors a guide through MCP and downloads the static site through the authen
     const files: string[] = [];
     for await (const entry of archive.eachEntry()) {
       files.push(entry.fileName);
-      if (entry.fileName === "installation/index.html") {
+      if (
+        entry.fileName === "installation/index.html" ||
+        entry.fileName === "index.html"
+      ) {
         const stream = await archive.openReadStreamPromise(entry);
         const html = await text(stream);
-        expect(html).toContain("Follow the installation instructions.");
-        expect(html).toContain("../static/favicon.ico");
+        expect(html).not.toContain('rel="icon"');
+        if (entry.fileName === "installation/index.html") {
+          expect(html).toContain("Follow the installation instructions.");
+        }
       }
     }
     expect(files).toEqual(
       expect.arrayContaining([
         "index.html",
         "installation/index.html",
-        "static/favicon.ico",
         "static/viewer.js",
         "static/search.json",
       ]),
     );
+    expect(files.some((name) => name.endsWith(".ico"))).toBe(false);
     expect(
       files.some(
         (name) => name.startsWith("content/") || name.endsWith("lorendoc.json"),

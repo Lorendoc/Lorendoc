@@ -3,6 +3,14 @@
 Use the REST API or MCP adapter to work with saved Lorendoc projects from
 scripts and clients. Both use project permissions configured on the server.
 
+- Follow the [REST API Guide](./rest-api.md) to create and edit pages from a
+  terminal and download the built website.
+- Use the [REST API Reference](./rest-reference.md) to look up endpoints,
+  permissions and errors.
+- See the
+  [MCP configuration](https://github.com/Lorendoc/Lorendoc/blob/main/API_MCP.md#connect-an-mcp-client)
+  to connect an AI client.
+
 ## Start with read access
 
 Configure a bearer grant for the project you want a client to read. After you

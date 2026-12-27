@@ -84,6 +84,25 @@ test("serves the public guide below the repository path", async ({ page }) => {
       .click();
     await expect(page).toHaveURL(/\/Lorendoc\/markdown-examples\/$/u);
     await expect(page.locator("article").getByRole("table")).toBeVisible();
+    await page.goto(origin + "/Lorendoc/api-and-mcp/");
+    await page
+      .locator("article")
+      .getByRole("link", { name: "REST API Guide", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/Lorendoc\/api-and-mcp\/rest-api\/$/u);
+    await expect(page.locator("article")).toContainText(
+      "request --output website.zip",
+    );
+    await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+      "href",
+      "../../assets/images/lorendoc-favicon.png",
+    );
+    await page
+      .locator("article")
+      .getByRole("link", { name: "REST API Reference", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/Lorendoc\/api-and-mcp\/rest-reference\/$/u);
+    await expect(page.locator("article").getByRole("table")).toHaveCount(2);
     expect(unexpected).toEqual([]);
   } finally {
     await app.close();

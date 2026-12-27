@@ -320,11 +320,18 @@ describe("extended Markdown portability", () => {
       ).statusCode,
     ).toBe(200);
     expect((await app.inject(api + "/viewer")).json()).toMatchObject({
-      project: { appearance, logoHref: api + "/assets/brand.png/file" },
+      project: {
+        appearance,
+        logoHref: api + "/assets/brand.png/file",
+        faviconHref: api + "/assets/brand.png/file",
+      },
     });
     const build = await app.inject({ method: "POST", url: api + "/build" });
     expect(build.json()).toMatchObject({ status: "success" });
     const built = join(root, "builds", slug);
+    expect(readFileSync(join(built, "index.html"), "utf8")).toContain(
+      'rel="icon" href="./assets/images/brand.png"',
+    );
     const html = readFileSync(join(built, "introduction/index.html"), "utf8");
     for (const text of [
       "ld-callout-note",
@@ -390,7 +397,6 @@ describe("extended Markdown portability", () => {
       imagePath,
       "index.html",
       "introduction/index.html",
-      "static/favicon.ico",
       "static/mermaid.min.js",
       "static/search.json",
       "static/viewer.css",
