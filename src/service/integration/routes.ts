@@ -11,6 +11,7 @@ import type {
 } from "../builder/types.js";
 import type { PreviewService } from "../documents/preview.js";
 import type { DocumentService } from "../documents/service.js";
+import type { WebsiteExportService } from "../export/index.js";
 import type { NavigationService } from "../navigation/service.js";
 import type { ProjectStore } from "../projects/store.js";
 import { AppError, assertNotSymlink } from "../storage/fs.js";
@@ -25,6 +26,7 @@ import {
 } from "./auth.js";
 
 export const integrationPrefix = "/api/v1/integration";
+const websiteZipPath = "/projects/:projectSlug/export/website/zip";
 
 interface Services {
   projects: ProjectStore;
@@ -34,6 +36,7 @@ interface Services {
   preview: PreviewService;
   viewer: ViewerService;
   builder: BuilderService;
+  websiteExport: WebsiteExportService;
   maxAssetBytes: number;
 }
 
@@ -110,6 +113,11 @@ function publicDiagnostic(diagnostic: BuildDiagnostic): BuildDiagnostic {
 }
 
 function publicBuild(result: BuildResult | BuildReport) {
+  const isReport = "lastBuildAttempt" in result;
+  const available = isReport
+    ? result.buildAvailable
+    : result.status === "success" ||
+      result.status === "completed_with_warnings";
   const response = {
     projectSlug: result.projectSlug,
     projectTitle: result.projectTitle,
@@ -124,8 +132,20 @@ function publicBuild(result: BuildResult | BuildReport) {
     sizeBytes: result.sizeBytes,
     sourceHash: result.sourceHash,
     freshness: result.freshness,
+    download: available
+      ? {
+          path:
+            integrationPrefix +
+            websiteZipPath.replace(
+              ":projectSlug",
+              encodeURIComponent(result.projectSlug),
+            ),
+          fileName: `${result.projectSlug}-website.zip`,
+          contentType: "application/zip",
+        }
+      : null,
   };
-  if (!("lastBuildAttempt" in result)) return response;
+  if (!isReport) return response;
   const attempt = result.lastBuildAttempt;
   const successful = result.lastSuccessfulBuild;
   return {
@@ -414,7 +434,7 @@ export const operations = [
   ),
   operation(
     "get_build_status",
-    "Read the last static build status",
+    "Read the last static build status and its authenticated ZIP download path",
     "GET",
     "/projects/:projectSlug/build",
     "read",
@@ -423,7 +443,7 @@ export const operations = [
   ),
   operation(
     "build_site",
-    "Build the saved project as a static site",
+    "Build the saved project as a static site and return its authenticated ZIP download path",
     "POST",
     "/projects/:projectSlug/build",
     "write",
@@ -441,6 +461,14 @@ export function splitOperationPath(path: string): string[] {
 
 function openApi() {
   const paths: Record<string, Record<string, unknown>> = {};
+  const errorResponse = {
+    description: "Lorendoc error",
+    content: {
+      "application/json": {
+        schema: { $ref: "#/components/schemas/Error" },
+      },
+    },
+  };
   for (const op of operations) {
     const pathNames = splitOperationPath(op.path);
     const path = op.path.replace(/:(\w+)/gu, "{$1}");
@@ -467,6 +495,8 @@ function openApi() {
       ),
     );
     const hasBody = !usesQuery && Object.keys(body).length > 0;
+    const describesBuild =
+      op.name === "build_site" || op.name === "get_build_status";
     (paths[path] ??= {})[op.method.toLowerCase()] = {
       operationId: op.name,
       summary: op.description,
@@ -493,19 +523,68 @@ function openApi() {
       responses: {
         [op.status]: {
           description: "Successful operation",
-          content: { "application/json": { schema: { type: "object" } } },
-        },
-        default: {
-          description: "Lorendoc error",
           content: {
             "application/json": {
-              schema: { $ref: "#/components/schemas/Error" },
+              schema: {
+                type: "object",
+                ...(describesBuild
+                  ? {
+                      required: ["download"],
+                      properties: {
+                        download: {
+                          oneOf: [
+                            { type: "null" },
+                            {
+                              type: "object",
+                              required: ["path", "fileName", "contentType"],
+                              properties: {
+                                path: {
+                                  type: "string",
+                                  description:
+                                    "Origin-relative path for a bearer-authenticated download",
+                                },
+                                fileName: { type: "string" },
+                                contentType: { const: "application/zip" },
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    }
+                  : {}),
+              },
             },
           },
         },
+        default: errorResponse,
       },
     };
   }
+  paths[websiteZipPath.replace(":projectSlug", "{projectSlug}")] = {
+    get: {
+      operationId: "download_website_zip",
+      summary: "Download the last successful static build as a ZIP archive",
+      parameters: [
+        {
+          name: "projectSlug",
+          in: "path",
+          required: true,
+          schema: { type: "string" },
+        },
+      ],
+      "x-lorendoc-access": "read",
+      responses: {
+        200: {
+          description: "Website ZIP attachment",
+          headers: { "Content-Disposition": { schema: { type: "string" } } },
+          content: {
+            "application/zip": { schema: { type: "string", format: "binary" } },
+          },
+        },
+        default: errorResponse,
+      },
+    },
+  };
   return {
     openapi: "3.1.0",
     info: { title: "Lorendoc Integration API", version: "1" },
@@ -561,6 +640,23 @@ export function registerIntegrationRoutes(
     grants.set(request, grant);
   });
   app.get("/openapi.json", () => specification);
+  app.get<{ Params: { projectSlug: string } }>(
+    websiteZipPath,
+    async (request, reply) => {
+      const { projectSlug } = request.params;
+      if (!isValidProjectSlug(projectSlug)) {
+        throw new AppError(400, "INVALID_INPUT", "Invalid project slug");
+      }
+      const result = await services.websiteExport.streamWebsiteZip(projectSlug);
+      return reply
+        .header(
+          "Content-Disposition",
+          `attachment; filename="${result.fileName}"`,
+        )
+        .type("application/zip")
+        .send(result.stream);
+    },
+  );
   for (const op of operations) {
     const pathNames = splitOperationPath(op.path);
     app.route({

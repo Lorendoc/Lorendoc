@@ -390,6 +390,7 @@ describe("extended Markdown portability", () => {
       imagePath,
       "index.html",
       "introduction/index.html",
+      "static/favicon.ico",
       "static/mermaid.min.js",
       "static/search.json",
       "static/viewer.css",

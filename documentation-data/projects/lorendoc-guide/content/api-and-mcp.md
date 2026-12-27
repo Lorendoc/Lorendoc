@@ -21,6 +21,13 @@ find a page and `get_page` to read its saved Markdown.
 Read the current revision before replacing Markdown. If another author saves
 first, reload the page and reconcile the changes before trying again.
 
+## Download the finished site
+
+After you save and validate the pages, call `build_site`. Once the build
+succeeds, use the returned `download.path` with a bearer token to download the
+finished website as a ZIP file. Extract it and copy the entire directory to the
+static host of your choice.
+
 See the
 [integration setup guide](https://github.com/Lorendoc/Lorendoc/blob/main/API_MCP.md)
 for token configuration, OpenAPI and the MCP client command.

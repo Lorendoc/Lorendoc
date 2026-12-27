@@ -40,14 +40,6 @@ export class WebsiteExportService {
     fileCount: number;
   }> {
     await this.projects.readProject(projectSlug);
-    if (!(await buildDirectoryAvailable(this.dataRoot, projectSlug))) {
-      throw new AppError(
-        404,
-        "BUILD_NOT_FOUND",
-        "No successful build is available for this project",
-      );
-    }
-
     const unlock = await acquireBuildReadLock(projectSlug);
     let released = false;
     const release = (): void => {
@@ -65,6 +57,13 @@ export class WebsiteExportService {
     );
 
     try {
+      if (!(await buildDirectoryAvailable(this.dataRoot, projectSlug))) {
+        throw new AppError(
+          404,
+          "BUILD_NOT_FOUND",
+          "No successful build is available for this project",
+        );
+      }
       const { stream, fileCount } = await createZipStreamFromRoot(buildRoot);
       stream.on("error", (error) => {
         this.logger.error(

@@ -110,6 +110,7 @@ export async function validateGeneratedWebsite(options: {
 
   for (const required of [
     "static/viewer.css",
+    "static/favicon.ico",
     "static/viewer.js",
     "static/mermaid.min.js",
     "static/search.json",

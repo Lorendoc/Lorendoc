@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, type ReadStream } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -36,15 +36,26 @@ export function createZipStreamFromDirectory(
   files: Array<{ absolutePath: string; archivePath: string }>,
 ): Readable {
   const zipfile = new ZipFile();
+  const output = zipfile.outputStream as unknown as Readable;
+  let activeFile: ReadStream | undefined;
+  zipfile.on("error", (error: Error) => {
+    output.destroy(error);
+  });
+  output.once("close", () => {
+    activeFile?.destroy();
+  });
   for (const file of files) {
-    zipfile.addReadStream(
-      createReadStream(file.absolutePath),
-      file.archivePath,
-      { compress: true },
-    );
+    zipfile.addReadStreamLazy(file.archivePath, { compress: true }, (ready) => {
+      const stream = createReadStream(file.absolutePath);
+      activeFile = stream;
+      stream.once("error", (error) => {
+        output.destroy(error);
+      });
+      ready(null, stream);
+    });
   }
   zipfile.end();
-  return zipfile.outputStream as unknown as Readable;
+  return output;
 }
 
 export async function createZipStreamFromRoot(

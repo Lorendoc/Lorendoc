@@ -1,7 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { afterEach, expect, it } from "vitest";
+import { fromBufferPromise } from "yauzl";
+import { z } from "zod";
 
 import { buildApp } from "../../src/service/app.js";
 
@@ -14,6 +17,7 @@ const config = JSON.stringify([
   { token: writer, projects: ["guide"], access: "write" },
   { token: admin, projects: "*", access: "write" },
 ]);
+const websiteZip = prefix + "/projects/guide/export/website/zip";
 
 const fixtures: Array<{ app: ReturnType<typeof buildApp>; root: string }> = [];
 function fixture(integrationGrants?: string) {
@@ -53,6 +57,23 @@ it("enforces bearer authentication, project visibility and read/write permission
     ).toBe(201);
   }
   expect((await app.inject(projects)).statusCode).toBe(401);
+  expect((await app.inject(websiteZip)).statusCode).toBe(401);
+  const missingBuild = await app.inject({
+    url: websiteZip,
+    headers: request(reader),
+  });
+  expect(missingBuild.statusCode).toBe(404);
+  expect(missingBuild.json<unknown>()).toMatchObject({
+    error: { code: "BUILD_NOT_FOUND" },
+  });
+  const privateBuild = await app.inject({
+    url: prefix + "/projects/private-docs/export/website/zip",
+    headers: request(reader),
+  });
+  expect(privateBuild.statusCode).toBe(404);
+  expect(privateBuild.json<unknown>()).toMatchObject({
+    error: { code: "PROJECT_NOT_FOUND" },
+  });
   expect(
     (await app.inject({ url: projects, headers: request("x".repeat(43)) }))
       .headers["www-authenticate"],
@@ -119,6 +140,12 @@ it("enforces bearer authentication, project visibility and read/write permission
     openapi: "3.1.0",
     security: [{ bearerAuth: [] }],
     paths: {
+      "/projects/{projectSlug}/export/website/zip": {
+        get: {
+          operationId: "download_website_zip",
+          responses: { 200: { content: { "application/zip": {} } } },
+        },
+      },
       "/projects/{projectSlug}/pages/{pageId}": {
         put: {
           operationId: "update_page",
@@ -215,11 +242,129 @@ it("shares editor revisions and runs navigation, assets, search, validation and 
   expect(built.json<unknown>()).toMatchObject({
     status: "success",
     pageCount: 1,
+    download: {
+      path: websiteZip,
+      fileName: "guide-website.zip",
+      contentType: "application/zip",
+    },
   });
   expect(built.json<unknown>()).not.toHaveProperty("outputDirectory");
   expect((await get("/build")).json<unknown>()).toMatchObject({
     buildAvailable: true,
+    download: { path: websiteZip },
   });
+});
+
+it("authors a guide through MCP and downloads the static site through the authenticated API", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } =
+    await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { createMcpServer } =
+    await import("../../src/service/integration/mcp.js");
+  const app = fixture(config);
+  const origin = new URL(await app.listen({ host: "127.0.0.1", port: 0 }));
+  const server = createMcpServer(origin, admin);
+  const client = new Client({ name: "documentation-agent", version: "1.0.0" });
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
+  const projectSlug = "guide";
+  const content =
+    "# Installation\n\n## Set up the product\n\nFollow the installation instructions.\n";
+
+  async function call(
+    name: string,
+    args: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    const result = await client.callTool({
+      name,
+      arguments: { projectSlug, ...args },
+    });
+    expect(result.isError).toBeUndefined();
+    const {
+      content: [message],
+    } = z
+      .object({
+        content: z.tuple([
+          z.object({ type: z.literal("text"), text: z.string() }),
+        ]),
+      })
+      .parse(result);
+    return JSON.parse(message.text) as unknown;
+  }
+
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const projectResult = await client.callTool({
+      name: "create_project",
+      arguments: { slug: projectSlug, title: "Guide" },
+    });
+    expect(projectResult.isError).toBeUndefined();
+    const nav = z
+      .object({ revision: z.string() })
+      .parse(await call("get_navigation"));
+    const page = z.object({ id: z.string(), revision: z.string() }).parse(
+      await call("create_page", {
+        title: "Installation",
+        parentId: null,
+        baseRevision: nav.revision,
+      }),
+    );
+    await call("update_page", {
+      pageId: page.id,
+      baseRevision: page.revision,
+      content,
+    });
+    expect(await call("validate_page", { pageId: page.id })).toMatchObject({
+      valid: true,
+    });
+    const build = z
+      .object({
+        status: z.literal("success"),
+        download: z.object({ path: z.string() }),
+      })
+      .parse(await call("build_site"));
+    expect(build.download.path).toBe(websiteZip);
+    const response = await fetch(new URL(build.download.path, origin), {
+      headers: { authorization: `Bearer ${reader}` },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toBe(
+      'attachment; filename="guide-website.zip"',
+    );
+    expect(response.headers.get("content-type")).toContain("application/zip");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const archive = await fromBufferPromise(
+      Buffer.from(await response.arrayBuffer()),
+    );
+    const files: string[] = [];
+    for await (const entry of archive.eachEntry()) {
+      files.push(entry.fileName);
+      if (entry.fileName === "installation/index.html") {
+        const stream = await archive.openReadStreamPromise(entry);
+        const html = await text(stream);
+        expect(html).toContain("Follow the installation instructions.");
+        expect(html).toContain("../static/favicon.ico");
+      }
+    }
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "index.html",
+        "installation/index.html",
+        "static/favicon.ico",
+        "static/viewer.js",
+        "static/search.json",
+      ]),
+    );
+    expect(
+      files.some(
+        (name) => name.startsWith("content/") || name.endsWith("lorendoc.json"),
+      ),
+    ).toBe(false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 it("discovers SDK tools and maps scoped MCP calls to REST", async () => {

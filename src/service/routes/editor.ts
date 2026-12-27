@@ -125,6 +125,7 @@ export async function registerEditorRoutes(
               preview: previewService,
               viewer: viewerService,
               builder: builderService,
+              websiteExport,
               maxAssetBytes: options.maxAssetBytes,
             },
             grants,

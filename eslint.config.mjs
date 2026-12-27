@@ -16,6 +16,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/data/**",
       "**/coverage/**",
+      "tmp/**",
       "**/node_modules/**",
       "**/scripts/**",
     ],

@@ -9,6 +9,10 @@ const target = join(targetDir, "viewer.css");
 
 await mkdir(targetDir, { recursive: true });
 await copyFile(
+  join(root, "src/web/public/favicon.ico"),
+  join(targetDir, "favicon.ico"),
+);
+await copyFile(
   join(root, "node_modules/mermaid/dist/mermaid.min.js"),
   join(targetDir, "mermaid.min.js"),
 );

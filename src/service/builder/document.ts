@@ -49,6 +49,7 @@ ${options.bodyHtml}
 export function buildRootRedirectHtml(
   firstPageHref: string,
   projectTitle: string,
+  faviconHref: string,
 ): string {
   const href = escapeHtml(firstPageHref);
   const title = escapeHtml(projectTitle);
@@ -58,6 +59,7 @@ export function buildRootRedirectHtml(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="0; url=${href}">
+<link rel="icon" href="${escapeHtml(faviconHref)}">
 <title>${title}</title>
 </head>
 <body>

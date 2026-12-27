@@ -300,6 +300,12 @@ export class BuilderService {
           buildRootRedirectHtml(
             relativeUrl([], firstRoute.url),
             snapshot.appearance?.title ?? snapshot.projectTitle,
+            relativeUrl(
+              [],
+              snapshot.assets.find(
+                ({ fileName }) => fileName === snapshot.appearance?.favicon,
+              )?.relativePath ?? "/static/favicon.ico",
+            ),
           ),
           "utf8",
         );
@@ -739,14 +745,16 @@ export class BuilderService {
           : undefined;
       };
       const logoHref = assetHref(appearance?.logo);
-      const faviconHref = assetHref(appearance?.favicon);
+      const faviconHref =
+        assetHref(appearance?.favicon) ??
+        relativeUrl(route.slugPath, "/static/favicon.ico");
       const body = await renderStaticPage({
         project: {
           title: snapshot.appearance?.title ?? snapshot.projectTitle,
           slug: snapshot.projectSlug,
           ...(appearance && { appearance }),
           ...(logoHref && { logoHref }),
-          ...(faviconHref && { faviconHref }),
+          faviconHref,
         },
         navigation,
         page: {
@@ -834,6 +842,10 @@ export class BuilderService {
 
     if (jsSource !== undefined && (await pathExists(jsSource))) {
       await copyFile(jsSource, join(staticDir, "viewer.js"));
+      await copyFile(
+        join(dirname(jsSource), "favicon.ico"),
+        join(staticDir, "favicon.ico"),
+      );
       await copyFile(
         join(dirname(jsSource), "mermaid.min.js"),
         join(staticDir, "mermaid.min.js"),
