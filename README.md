@@ -99,9 +99,9 @@ before upgrading. Keep the prior image and restore the backup into a separate
 volume if a rollback is needed. Verify the restored project before switching
 traffic back.
 
-The [GitHub Pages workflow](.github/workflows/pages.yml) builds the guide in
-`documentation-data/` and deploys it on demand from the default branch. CI
-verifies the site under the repository path.
+The [GitHub Pages workflow](.github/workflows/pages.yml) builds and deploys the
+guide in `documentation-data/` when a release tag is pushed for a commit on
+`main`. CI verifies the site under the repository path.
 
 ## Configuration
 
