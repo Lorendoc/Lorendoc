@@ -6,12 +6,15 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+  workflow_dispatch:
 permissions:
   contents: read
   packages: write
 jobs:
   publish:
-    if: github.ref_type == 'tag' && !github.event.deleted
+    if:
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      !github.event.deleted
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -45,15 +48,91 @@ jobs:
         run:
           printf 'name=ghcr.io/%s%s\n' "${REPOSITORY,,}" "$SUFFIX" >>
           "$GITHUB_OUTPUT"
+      - id: tags
+        env:
+          NAME: ${{ steps.image.outputs.name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version="${REF_NAME#v}"
+          {
+            printf 'version=%s\n' "$version"
+            printf 'tags<<EOF\n'
+            printf '%s:%s\n' "$NAME" "$version"
+            if [[ "$version" != *-* ]]; then
+              printf '%s:latest\n' "$NAME"
+            fi
+            printf 'EOF\n'
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.image.outputs.name }}:${{ github.ref_name }}
+          tags: ${{ steps.tags.outputs.tags }}
       - name: Verify published manifest
         env:
-          IMAGE: ${{ steps.image.outputs.name }}:${{ github.ref_name }}
+          NAME: ${{ steps.image.outputs.name }}
+          VERSION: ${{ steps.tags.outputs.version }}
         run: |
-          docker buildx imagetools inspect "$IMAGE" --raw |
-            jq -e 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == "amd64") and any(.manifests[]; .platform.os == "linux" and .platform.architecture == "arm64")'
+          verify_manifest() {
+            docker buildx imagetools inspect "$1" --raw |
+              jq -e 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == "amd64") and any(.manifests[]; .platform.os == "linux" and .platform.architecture == "arm64")'
+          }
+          verify_manifest "${NAME}:${VERSION}"
+          if [[ "$VERSION" != *-* ]]; then
+            verify_manifest "${NAME}:latest"
+          fi
+  retag:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Retag previously published images
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${REPOSITORY,,}"
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'
+          }
+          tag_exists() {
+            digest_of "$1" >/dev/null 2>&1
+          }
+          retag() {
+            local source=$1
+            local dest=$2
+            docker buildx imagetools create --tag "$dest" "$source"
+            local source_digest dest_digest
+            source_digest=$(digest_of "$source")
+            dest_digest=$(digest_of "$dest")
+            if [[ "$source_digest" != "$dest_digest" ]]; then
+              echo "::error::${dest} digest ${dest_digest} does not match ${source} digest ${source_digest}"
+              exit 1
+            fi
+          }
+          retag_published() {
+            local name=$1
+            local required=$2
+            if ! tag_exists "${name}:v0.1.0" &&
+              ! tag_exists "${name}:v0.1.0-rc.1" &&
+              ! tag_exists "${name}:v0.1.1"; then
+              if [[ "$required" == required ]]; then
+                echo "::error::No published tags found for ${name}"
+                exit 1
+              fi
+              echo "Skipping ${name}: no published tags."
+              return
+            fi
+            retag "${name}:v0.1.0" "${name}:0.1.0"
+            retag "${name}:v0.1.0-rc.1" "${name}:0.1.0-rc.1"
+            retag "${name}:v0.1.1" "${name}:0.1.1"
+            retag "${name}:v0.1.1" "${name}:latest"
+          }
+          retag_published "$image" required
+          retag_published "${image}-static" optional

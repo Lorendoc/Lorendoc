@@ -84,15 +84,30 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 For a self-contained Nginx image, use the static image as the base and
 `COPY website/ /usr/share/nginx/html/` in a derived Dockerfile. Release tags
 publish the application and its `-static` companion to GHCR for AMD64 and ARM64.
-To use a published version with Compose, set `LORENDOC_IMAGE` to the versioned
-application image, run `docker compose pull`, then
-`docker compose up -d --no-build`.
+To run the published application on a Linux server, save
+[`compose.yaml`](compose.yaml) in the installation directory and prepare its
+data folder. The container runs as UID and GID `1000`.
+
+```bash
+sudo install -d -m 0750 -o 1000 -g 1000 ./data
+docker compose pull
+docker compose up -d
+```
+
+Compose mounts `./data` at `/data`, so projects survive container recreation.
+The editor listens on `127.0.0.1:3000` on the host. Compose sets an 8 MiB limit
+per uploaded image. Set `MAX_ASSET_BYTES` in bytes to override it, or
+`LORENDOC_IMAGE` to select another published version or `latest`.
+
+If upgrading a stack that used the `lorendoc-data` named volume, copy the
+volume's contents into `./data` before starting with this file.
 
 ### Container releases and upgrades
 
 The publishing workflow builds and publishes the two images when a version tag
-points to a commit on `main`. Each image uses the Git tag as its GHCR tag,
-including prerelease suffixes such as `v0.1.0-rc.1`.
+points to a commit on `main`. Git tags keep the `v` prefix; GHCR tags drop it,
+so `v0.1.1` publishes `0.1.1` and `v0.1.0-rc.1` publishes `0.1.0-rc.1`. Stable
+releases also update `latest`. Prereleases leave `latest` unchanged.
 
 Keep application data in a persistent volume. Stop writes and back up the volume
 before upgrading. Keep the prior image and restore the backup into a separate
